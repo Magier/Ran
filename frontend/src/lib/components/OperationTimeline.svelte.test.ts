@@ -204,6 +204,23 @@ describe('OperationTimeline action interactions', () => {
 	});
 });
 
+describe('participant join rows', () => {
+	it('shows the participant ID, kind, and join timestamp', () => {
+		const timestamp = new Date('2026-05-25T10:00:00Z');
+		renderTimeline([
+			{
+				kind: 'participant-joined',
+				id: 'participant/agent-1',
+				actionId: 'cmd-1',
+				participant: { id: 'agent-1', kind: 'agent' },
+				timestamp
+			}
+		]);
+		expect(screen.getByText('agent-1 (agent) joined the campaign')).toBeInTheDocument();
+		expect(screen.getByText(compactTimestamp(timestamp))).toBeInTheDocument();
+	});
+});
+
 describe('OperationTimeline timestamps', () => {
 	it('shows compact timestamps with full hover text for every row type', async () => {
 		const actionTimestamp = new Date(2026, 4, 25, 12, 34, 56);

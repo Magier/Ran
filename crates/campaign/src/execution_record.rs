@@ -58,6 +58,8 @@ impl From<&ExecutionRelation> for ran_domain::RelationSummary {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ExecutionRecord {
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub participant: Option<ran_domain::Participant>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub execution_environment: Option<ran_domain::ExecutionEnvironment>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub transport_environment: Option<ran_domain::ExecutionEnvironment>,
@@ -132,6 +134,7 @@ impl ExecutionRecord {
             .unwrap_or(0);
 
         Self {
+            participant: request.participant.clone(),
             id: cmd_id,
             ttp_id: request.action_id.clone(),
             ttp_name,
@@ -165,6 +168,7 @@ impl ExecutionRecord {
             .unwrap_or(0);
 
         Self {
+            participant: cmd.participant.clone(),
             id: cmd.id.clone(),
             ttp_id: cmd.ttp.id.clone(),
             ttp_name: cmd.ttp.name.clone(),

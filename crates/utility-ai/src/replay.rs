@@ -196,6 +196,7 @@ fn reconstruct_cmd(rec: &ExecutionRecord, armory: &[Ttp]) -> Option<ExecTtp> {
         .or_else(|| ttp.procedures.first())
         .cloned()?;
     Some(ExecTtp {
+        participant: None,
         id: rec.id.clone(),
         ttp,
         procedure,
@@ -253,6 +254,7 @@ mod tests {
 
     fn record(ttp_id: &str, target_id: &str, success: bool) -> ExecutionRecord {
         ExecutionRecord {
+            participant: None,
             id: format!("{ttp_id}-{target_id}"),
             ttp_id: ttp_id.to_string(),
             ttp_name: ttp_id.to_string(),

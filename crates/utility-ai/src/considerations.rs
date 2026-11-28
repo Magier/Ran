@@ -734,6 +734,7 @@ mod tests {
 
     fn record(ttp_id: &str, target_id: &str, success: bool) -> campaign::ExecutionRecord {
         campaign::ExecutionRecord {
+            participant: None,
             id: format!("{ttp_id}-rec"),
             ttp_id: ttp_id.to_string(),
             ttp_name: ttp_id.to_string(),

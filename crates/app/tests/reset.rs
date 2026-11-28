@@ -93,6 +93,7 @@ impl Harness {
         let result = self
             .state
             .execute_action(ExecuteActionRequest {
+                participant: None,
                 action_id: action.into(),
                 target_id: c2::BUILTIN_C2_ID.into(),
                 exec_system_id: None,
@@ -186,6 +187,7 @@ async fn connected(h: &mut Harness) -> String {
 
 fn command(id: &str, backend: &str, target: &str) -> ExecTtp {
     ExecTtp {
+        participant: None,
         id: id.into(),
         ttp: Ttp::new("test", "Test", "Execution"),
         procedure: armory::Procedure::new("test", "hostname"),
@@ -581,6 +583,7 @@ cleanup:
     let mut waiting = tokio::spawn(async move {
         state
             .execute_action(ExecuteActionRequest {
+                participant: None,
                 action_id: "create-listener".into(),
                 target_id: c2::BUILTIN_C2_ID.into(),
                 exec_system_id: None,
@@ -657,6 +660,7 @@ cleanup:
     let mut h = Harness::new(vec![ttp]);
     h.state
         .execute_action(ExecuteActionRequest {
+            participant: None,
             action_id: "slow-create".into(),
             target_id: c2::BUILTIN_C2_ID.into(),
             exec_system_id: None,

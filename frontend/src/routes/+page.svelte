@@ -16,6 +16,7 @@
 	import { getCampaignState } from '#lib/components/CampaignState.svelte.js';
 	import { ExecuteAction, getRanAPI } from '#lib/ran_api.js';
 	import { browser } from '$app/env';
+	import { getBrowserParticipant } from '#lib/participant.js';
 	import { WORKLOAD_KINDS } from './components/workload_compounds';
 
 	const campaignState = getCampaignState();
@@ -386,6 +387,7 @@
 
 	async function executeActionNow(ttp: TTP, targetId: string, args: Record<string, string>) {
 		const targetName = campaignState.getEntityById(targetId)?.name ?? targetId;
+		const dispatchedAt = new Date();
 		try {
 			const result = await ExecuteAction({
 				actionId: ttp.id,
@@ -403,7 +405,8 @@
 				targetId,
 				targetName,
 				status: 'pending',
-				timestamp: new Date()
+				timestamp: dispatchedAt,
+				participant: getBrowserParticipant()
 			});
 		} catch (err) {
 			handleError(err);
@@ -533,7 +536,9 @@
 					status: data.partial ? 'partial' : data.success ? 'success' : 'failed',
 					failReason: data.success ? undefined : data.failReason,
 					detail: timelineResultDetail(data.actionId, data.success, data.results),
-					timestamp: new Date()
+					timestamp: data.startedAtMs != null ? new Date(data.startedAtMs) : new Date(),
+					participant: data.participant,
+					cleanup: data.isCleanup
 				});
 
 				if (
@@ -628,7 +633,9 @@
 						? (campaignState.getEntityById(execSystemId)?.name ?? execSystemId)
 						: undefined,
 					status: 'pending',
-					timestamp: new Date()
+					timestamp: data.startedAtMs != null ? new Date(data.startedAtMs) : new Date(),
+					participant: data.participant,
+					cleanup: data.isCleanup
 				});
 			})
 		);
@@ -660,6 +667,9 @@
 							failReason: r.fail_reason,
 							detail: timelineResultDetail(r.ttp_id, r.success, r.results),
 							timestampMs: r.completed_at_ms || r.started_at_ms,
+							startedAtMs: r.started_at_ms,
+							participant: r.participant,
+							cleanup: r.is_cleanup,
 							effects: [
 								...r.discovered_entities.map((entity) => ({
 									// Both fields come from the backend rather than being
@@ -710,7 +720,9 @@
 										execSystemName: differsFromTarget
 											? (campaignState.getEntityById(s.executedOn)?.name ?? s.executedOn)
 											: undefined,
-										timestampMs: Date.parse(s.startedAt) || 0
+										timestampMs: s.startedAtMs ?? (Date.parse(s.startedAt) || 0),
+										participant: s.participant,
+										cleanup: s.isCleanup
 									};
 								})
 						);
@@ -747,6 +759,7 @@
 		const targetName = campaignState.getEntityById(actionTargetId)?.name ?? actionTargetId;
 
 		closeModal();
+		const dispatchedAt = new Date();
 
 		try {
 			const result = await ExecuteAction({
@@ -773,7 +786,8 @@
 					? (campaignState.getEntityById(execSystemId)?.name ?? execSystemId)
 					: undefined,
 				status: 'pending',
-				timestamp: new Date()
+				timestamp: dispatchedAt,
+				participant: getBrowserParticipant()
 			});
 		} catch (err) {
 			handleError(err);

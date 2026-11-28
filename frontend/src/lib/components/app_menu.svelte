@@ -16,7 +16,13 @@
 	import type { PlanSummary } from '#lib/api/index.js';
 	import Icon from '@iconify/svelte';
 	import { Dialog, Menu, Portal } from '@skeletonlabs/skeleton-svelte';
-	import { tick } from 'svelte';
+	import { onMount, tick } from 'svelte';
+	import { getBrowserParticipant } from '#lib/participant.js';
+
+	let participantId = $state('');
+	onMount(() => {
+		participantId = getBrowserParticipant()?.id ?? '';
+	});
 
 	const campaignState = getCampaignState();
 	const ranAPI = getRanAPI();
@@ -143,6 +149,11 @@
 			<Menu.Content class="z-[110]">
 				<Menu.ItemGroup>
 					<Menu.ItemGroupLabel>Settings</Menu.ItemGroupLabel>
+					{#if participantId}
+						<p class="px-3 py-2 text-xs" title="Caller-supplied label, not authentication">
+							Human participant: {participantId}
+						</p>
+					{/if}
 					<Menu.OptionItem
 						type="checkbox"
 						value="toggle_auto_open_read_files"

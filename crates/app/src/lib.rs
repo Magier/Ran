@@ -636,6 +636,7 @@ impl ApiService for AppState {
         Ok(ExecuteActionResult {
             cmd_id: exec.id.clone(),
             event: campaign::ExecutedActionEvent {
+                participant: exec.participant.clone(),
                 id: exec.id.clone(),
                 cmd_id: exec.id,
                 ttp: exec.ttp,
@@ -647,7 +648,11 @@ impl ApiService for AppState {
         })
     }
 
-    async fn execute_plan(&self, plan_yaml: String) -> Result<String, ApiError> {
+    async fn execute_plan(
+        &self,
+        plan_yaml: String,
+        participant: Option<ran_domain::Participant>,
+    ) -> Result<String, ApiError> {
         let plan: planner::PlanDefinition =
             serde_yaml::from_str(&plan_yaml).map_err(|e| ApiError::bad_request(e.to_string()))?;
         let plan_id = plan.id.clone();
@@ -675,7 +680,8 @@ impl ApiService for AppState {
                     executor.lock().unwrap().tick(&campaign)
                 };
 
-                for dispatch in dispatches {
+                for mut dispatch in dispatches {
+                    dispatch.request.participant = participant.clone();
                     let step_id = dispatch.step_id.clone();
                     let action_id = dispatch.request.action_id.clone();
                     let target_id = dispatch.request.target_id.clone();
@@ -986,7 +992,11 @@ impl ApiService for AppState {
         Ok(summaries)
     }
 
-    async fn load_plan(&self, filename: String) -> Result<String, ApiError> {
+    async fn load_plan(
+        &self,
+        filename: String,
+        participant: Option<ran_domain::Participant>,
+    ) -> Result<String, ApiError> {
         let path = resolve_plan_path(&self.plans_dir, &filename)?;
         let yaml = match std::fs::read_to_string(&path) {
             Ok(y) => y,
@@ -1008,7 +1018,7 @@ impl ApiService for AppState {
             seed_initial_access_targets(self, &plan).await;
         }
 
-        self.execute_plan(yaml).await
+        self.execute_plan(yaml, participant).await
     }
 }
 
@@ -1933,6 +1943,9 @@ impl AppState {
         let record_id = record.id.clone();
 
         let _ = self.campaign_events.publish(CampaignEvent::TtpExecuted {
+            participant: record.participant.clone(),
+            started_at_ms: record.started_at_ms,
+            is_cleanup: record.is_cleanup,
             cmd_id: record.id,
             action_id: record.ttp_id,
             target_id: record.target_id,
@@ -2375,7 +2388,7 @@ async fn run_launch_plan(
     // Subscribe before dispatching so we don't miss the completion event.
     let mut events = events_bus.subscribe();
 
-    let plan_id = match state.execute_plan(yaml).await {
+    let plan_id = match state.execute_plan(yaml, None).await {
         Ok(id) => id,
         Err(e) => {
             error!(error = %e.body.error, "failed to start launch-time plan");
@@ -2559,6 +2572,7 @@ pub async fn trigger(cfg: TriggerConfig) -> Result<()> {
         let exec = c
             .prepare_action(
                 ExecuteActionRequest {
+                    participant: None,
                     action_id: cfg.action_id.clone(),
                     target_id: pod_id.0.clone(),
                     exec_system_id: cfg.exec_system_id,
@@ -2775,6 +2789,8 @@ mod initial_access_target_tests {
 fn publish_ttp_dispatched(exec: &c2::ExecTtp) {
     let differs = !exec.exec_system_id.is_empty() && exec.exec_system_id != exec.target_id;
     api::publish_sse_event(api::TtpDispatchedSseData {
+        participant: exec.participant.clone(),
+        is_cleanup: exec.is_cleanup,
         id: exec.id.clone(),
         cmd_id: exec.id.clone(),
         ttp: exec.ttp.clone(),
@@ -2810,6 +2826,9 @@ async fn bridge_campaign_events_to_sse(mut campaign_rx: broadcast::Receiver<Camp
                 });
             }
             Ok(CampaignEvent::TtpExecuted {
+                participant,
+                started_at_ms,
+                is_cleanup,
                 cmd_id,
                 action_id,
                 target_id,
@@ -2834,6 +2853,9 @@ async fn bridge_campaign_events_to_sse(mut campaign_rx: broadcast::Receiver<Camp
                     &fail_reason,
                     &results,
                     exit_code,
+                    participant,
+                    started_at_ms,
+                    is_cleanup,
                 );
                 api::publish_sse_event(payload);
             }
@@ -2947,8 +2969,14 @@ fn ttp_executed_sse_event(
     fail_reason: &str,
     results: &[String],
     exit_code: i32,
+    participant: Option<ran_domain::Participant>,
+    started_at_ms: u64,
+    is_cleanup: bool,
 ) -> api::TtpExecutedSseData {
     api::TtpExecutedSseData {
+        participant,
+        started_at_ms: started_at_ms as i64,
+        is_cleanup,
         id: cmd_id.to_string(),
         cmd_id: cmd_id.to_string(),
         action_id: action_id.to_string(),
@@ -2993,6 +3021,12 @@ mod campaign_sse_tests {
             "",
             &["pod-a".to_string()],
             0,
+            Some(ran_domain::Participant {
+                id: "agent-123".into(),
+                kind: ran_domain::ParticipantKind::Agent,
+            }),
+            1234,
+            false,
         );
         let payload = api::serialize_sse_event(&payload).unwrap();
 
@@ -3009,6 +3043,9 @@ mod campaign_sse_tests {
         assert_eq!(event["data"]["partial"], false);
         assert_eq!(event["data"]["results"], serde_json::json!(["pod-a"]));
         assert_eq!(event["data"]["exitCode"], 0);
+        assert_eq!(event["data"]["participant"]["id"], "agent-123");
+        assert_eq!(event["data"]["startedAtMs"], 1234);
+        assert_eq!(event["data"]["isCleanup"], false);
     }
 
     #[test]

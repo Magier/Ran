@@ -20,6 +20,7 @@
  * ```
  */
 import createClient from 'openapi-fetch';
+import { participantHeaders } from './participant.js';
 import type { components, paths } from '#lib/api/gen_types.js';
 import type {
 	Graph,
@@ -81,6 +82,16 @@ export class RanAPI {
 	private eventSourceUrl = '/events';
 	private initialConnectionPromise?: Promise<void>;
 	private resolveInitialConnection?: () => void;
+
+	constructor() {
+		this.restClient.use({
+			onRequest({ request }) {
+				for (const [name, value] of Object.entries(participantHeaders())) {
+					request.headers.set(name, value);
+				}
+			}
+		});
+	}
 
 	connect(url?: string): Promise<void> {
 		this.reconnectEnabled = true;

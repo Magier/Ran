@@ -123,6 +123,7 @@ impl PlanExecutor {
                 dispatches.push(PlanDispatch {
                     step_id: step.id.clone(),
                     request: ExecuteActionRequest {
+                        participant: None,
                         action_id: step.action.clone(),
                         exec_system_id: exec_system_id.clone(),
                         auth_identity_id: auth_identity_id.clone(),

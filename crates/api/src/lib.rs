@@ -3,6 +3,7 @@ include!(concat!(env!("OUT_DIR"), "/openapi_generated.rs"));
 mod api_handlers;
 pub mod mcp;
 mod operations;
+pub mod participant;
 mod permission_assessments;
 mod sse;
 mod state_conversions;
@@ -138,6 +139,9 @@ pub fn router_with_sse<S: ApiService>(service: S) -> axum::Router {
         )
         .with_state(service.clone())
         .merge(router(service))
+        .layer(axum::middleware::from_fn(
+            participant::participant_middleware,
+        ))
 }
 
 pub fn router_with_sse_and_mcp<S: ApiService + 'static>(

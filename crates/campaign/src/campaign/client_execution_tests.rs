@@ -89,6 +89,7 @@ fn request_for(
     executor_id: Option<&str>,
 ) -> ExecuteActionRequest {
     ExecuteActionRequest {
+        participant: None,
         action_id: "request".into(),
         target_id: target_id.into(),
         auth_identity_id: auth_id.map(str::to_string),

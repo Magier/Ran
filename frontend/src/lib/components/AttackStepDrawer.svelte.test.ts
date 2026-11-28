@@ -1,10 +1,17 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/svelte';
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { timeline } from '#lib/stores/timelineStore.svelte.js';
+import { tick } from 'svelte';
+
 import type { AttackStep } from '#lib/api/index.js';
 import AttackStepDrawer from './AttackStepDrawer.svelte';
 
+afterEach(() => timeline.clear());
+
 const step: AttackStep = {
 	id: 'cmd-1',
+	startedAtMs: Date.parse('2026-08-15T09:10:11Z'),
+	isCleanup: false,
 	targetId: 'target-1',
 	command: 'id',
 	traversal: [],
@@ -37,11 +44,12 @@ const step: AttackStep = {
 function renderDrawer(
 	onclose = vi.fn(),
 	selectedStep: AttackStep = step,
-	output: Record<string, unknown> | undefined = undefined
+	output: Record<string, unknown> | undefined = undefined,
+	hasMultipleParticipants: boolean | undefined = undefined
 ) {
 	return {
 		...render(AttackStepDrawer, {
-			props: { step: selectedStep, onclose },
+			props: { step: selectedStep, onclose, hasMultipleParticipants },
 			context: new Map([
 				[
 					'$_campaignState',
@@ -59,6 +67,60 @@ function renderDrawer(
 }
 
 describe('AttackStepDrawer', () => {
+	it('reveals attribution in an open drawer when a second participant acts', async () => {
+		const action = {
+			id: 'first',
+			ttpId: 'whoami',
+			ttpName: 'Who am I',
+			targetId: 'target-1',
+			targetName: 'target-pod',
+			status: 'pending' as const,
+			participant: { id: 'human-1', kind: 'human' as const }
+		};
+		timeline.addTtpAction(action);
+		renderDrawer(vi.fn(), { ...step, participant: action.participant });
+		expect(screen.queryByText('Initiated by')).not.toBeInTheDocument();
+		timeline.addTtpAction({
+			...action,
+			id: 'second',
+			participant: { id: 'agent-1', kind: 'agent' }
+		});
+		await tick();
+		expect(screen.getByText('Initiated by')).toBeInTheDocument();
+		expect(screen.getByText('human-1')).toBeInTheDocument();
+		expect(screen.getByRole('img', { name: 'Human' })).toBeInTheDocument();
+	});
+
+	it('keeps attribution hidden for a solo campaign', () => {
+		renderDrawer(vi.fn(), { ...step, participant: { id: 'human-1', kind: 'human' } });
+		expect(screen.queryByText('Initiated by')).not.toBeInTheDocument();
+	});
+
+	it('shows the initiator for a multi-participant flow opened directly', () => {
+		renderDrawer(
+			vi.fn(),
+			{ ...step, participant: { id: 'agent-1', kind: 'agent' } },
+			undefined,
+			true
+		);
+		expect(screen.getByText('Initiated by')).toBeInTheDocument();
+		expect(screen.getByText('agent-1')).toBeInTheDocument();
+		expect(screen.getByRole('img', { name: 'Agent' })).toBeInTheDocument();
+		expect(
+			screen.getByText('Completed:').compareDocumentPosition(screen.getByText('Initiated by')) &
+				Node.DOCUMENT_POSITION_FOLLOWING
+		).toBeTruthy();
+		expect(
+			screen.getByText('Initiated by').compareDocumentPosition(screen.getByText('Status')) &
+				Node.DOCUMENT_POSITION_FOLLOWING
+		).toBeTruthy();
+	});
+
+	it('labels unattributed historical actions only in a multi-participant campaign', () => {
+		renderDrawer(vi.fn(), step, undefined, true);
+		expect(screen.getByText('Unknown participant')).toBeInTheDocument();
+	});
+
 	it('renders the shared attack-step details', () => {
 		renderDrawer();
 

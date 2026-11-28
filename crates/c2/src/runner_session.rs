@@ -632,6 +632,7 @@ mod tests {
 
     fn make_cmd(id: &str) -> ExecTtp {
         ExecTtp {
+            participant: None,
             id: id.to_string(),
             ttp: Ttp::new("test", "Test", "Execution"),
             procedure: Procedure::new("shell", "true"),

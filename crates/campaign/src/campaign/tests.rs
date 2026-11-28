@@ -177,6 +177,7 @@ use crate::ParseResult;
 
 fn sample_exec_ttp(target_id: &str, effects: Vec<&str>) -> ExecTtp {
     ExecTtp {
+        participant: None,
         id: "cmd-1".to_string(),
         ttp: Ttp {
             description: "test".to_string(),
@@ -867,6 +868,7 @@ fn resolve_exec_channel_prefers_last_foothold_chain_for_follow_up() {
 
     // Most recent command executed on entry-hall.
     campaign.execution_records.push(ExecutionRecord {
+        participant: None,
         id: "cmd-followup-1".to_string(),
         ttp_id: "x".to_string(),
         ttp_name: "x".to_string(),
@@ -1000,6 +1002,7 @@ fn resolve_exec_source_prefers_most_recently_used_pod() {
 
     // Most recent execution was on pod-b
     campaign.execution_records.push(ExecutionRecord {
+        participant: None,
         id: "cmd-1".to_string(),
         ttp_id: "x".to_string(),
         ttp_name: "x".to_string(),
@@ -1025,6 +1028,7 @@ fn resolve_exec_source_prefers_most_recently_used_pod() {
         discovered_relations: vec![],
     });
     campaign.execution_records.push(ExecutionRecord {
+        participant: None,
         id: "cmd-2".to_string(),
         ttp_id: "x".to_string(),
         ttp_name: "x".to_string(),
@@ -1182,6 +1186,7 @@ fn minimal_armory(ttp_id: &str) -> Armory {
 
 fn action_request(target_id: &str, exec_system_id: Option<&str>) -> ExecuteActionRequest {
     ExecuteActionRequest {
+        participant: None,
         action_id: "test-ttp".to_string(),
         target_id: target_id.to_string(),
         exec_system_id: exec_system_id.map(str::to_string),
@@ -1228,6 +1233,7 @@ fn captured_kubeconfig_permission_review_uses_its_registered_identity() {
     let armory_path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../armory/TTPs");
     let armory = Armory::load_from_dir(armory_path).expect("repository armory should load");
     let request = ExecuteActionRequest {
+        participant: None,
         action_id: "check-kubeconfig-permissions".to_string(),
         target_id: credential_id.0.clone(),
         exec_system_id: None,
@@ -1261,6 +1267,7 @@ fn captured_kubeconfig_permission_review_can_use_local_kubectl() {
     let exec = campaign
         .prepare_action(
             ExecuteActionRequest {
+                participant: None,
                 action_id: "check-kubeconfig-permissions".to_string(),
                 target_id: credential_id.0.clone(),
                 exec_system_id: None,
@@ -1317,6 +1324,7 @@ fn local_kubeconfig_read_uses_local_shell_without_a_session() {
     let exec = campaign
         .prepare_action(
             ExecuteActionRequest {
+                participant: None,
                 action_id: "read-local-kubeconfig".to_string(),
                 target_id: "system/operator-host".to_string(),
                 exec_system_id: None,
@@ -1392,6 +1400,7 @@ fn record_preparation_failure_preserves_known_ttp_and_request_context() {
         "Discovery",
     )]);
     let request = ExecuteActionRequest {
+        participant: None,
         action_id: "test-ttp".to_string(),
         target_id: "ns/default/pod/demo".to_string(),
         exec_system_id: Some("custom-backend".to_string()),
@@ -1437,6 +1446,7 @@ fn record_preparation_failure_normalizes_declared_k8s_auth_parameter() {
     let mut campaign = Campaign::bootstrap("Ran", K8sCluster::new("dev"));
     let armory = minimal_armory("test-ttp");
     let request = ExecuteActionRequest {
+        participant: None,
         action_id: "test-ttp".to_string(),
         target_id: "ns/default/pod/demo".to_string(),
         exec_system_id: None,
@@ -1465,6 +1475,7 @@ fn record_preparation_failure_synthesizes_ttp_for_every_error_variant() {
     let mut campaign = Campaign::bootstrap("Ran", K8sCluster::new("dev"));
     let armory = Armory::from_ttps(Vec::new());
     let request = ExecuteActionRequest {
+        participant: None,
         action_id: "unknown-ttp".to_string(),
         target_id: "unknown-target".to_string(),
         exec_system_id: None,
@@ -1669,6 +1680,7 @@ fn prepare_action_expands_object_headers_into_multiple_flags() {
     let exec = campaign
         .prepare_action(
             ExecuteActionRequest {
+                participant: None,
                 action_id: "http-object-headers".to_string(),
                 target_id: target_id.clone(),
                 exec_system_id: None,
@@ -1728,6 +1740,7 @@ fn prepare_action_materializes_abstract_http_request_procedure() {
     let exec = campaign
         .prepare_action(
             ExecuteActionRequest {
+                participant: None,
                 action_id: "http-abstract".to_string(),
                 target_id,
                 exec_system_id: None,
@@ -1815,6 +1828,7 @@ fn abstract_http_rce_effect_preserves_reusable_execution_envelope() {
     let exploit = campaign
         .prepare_action(
             ExecuteActionRequest {
+                participant: None,
                 action_id: "exploit-oopservability-agent-rce".to_string(),
                 target_id: target_id.clone(),
                 exec_system_id: None,
@@ -1954,6 +1968,7 @@ fn abstract_http_rce_rejects_unexpected_success_body_before_writing_exec_edge() 
     let exploit = campaign
         .prepare_action(
             ExecuteActionRequest {
+                participant: None,
                 action_id: "exploit-oopservability-agent-rce".to_string(),
                 target_id,
                 exec_system_id: None,
@@ -2028,6 +2043,7 @@ fn prepare_action_injects_authenticate_as_token_into_explicit_http_request() {
     let exec = campaign
         .prepare_action(
             ExecuteActionRequest {
+                participant: None,
                 action_id: "authenticated-http".to_string(),
                 target_id,
                 exec_system_id: None,
@@ -2102,6 +2118,7 @@ fn prepare_action_keeps_explicit_http_request_native_for_active_kubeconfig() {
         ..Ttp::new("authenticated-http", "Authenticated HTTP", "Discovery")
     }]);
     let request = ExecuteActionRequest {
+        participant: None,
         action_id: "authenticated-http".to_string(),
         target_id,
         exec_system_id: None,
@@ -2164,6 +2181,7 @@ fn prepare_action_materializes_steps_fetch_with_headers_and_chmod() {
     let exec = campaign
         .prepare_action(
             ExecuteActionRequest {
+                participant: None,
                 action_id: "steps-abstract".to_string(),
                 target_id,
                 exec_system_id: None,
@@ -2299,6 +2317,7 @@ fn lateral_action_uses_selected_session_without_a_preexisting_target_path() {
     let exec = campaign
         .prepare_action(
             ExecuteActionRequest {
+                participant: None,
                 action_id: "lateral-test".to_string(),
                 target_id: target_id.clone(),
                 exec_system_id: Some(source_id.clone()),
@@ -2349,6 +2368,7 @@ fn prepare_action_lateral_movement_uses_explicit_source_without_existing_target_
     let exec = campaign
         .prepare_action(
             ExecuteActionRequest {
+                participant: None,
                 action_id: "lateral-test".to_string(),
                 target_id: target_id.clone(),
                 exec_system_id: Some(source_id.clone()),
@@ -2377,6 +2397,7 @@ fn prepare_action_lateral_movement_uses_explicit_source_without_existing_target_
 
 fn nmap_exec_ttp(target_id: &str) -> ExecTtp {
     ExecTtp {
+        participant: None,
         id: "cmd-nmap".to_string(),
         ttp: Ttp {
             description: "scan".to_string(),
@@ -2744,6 +2765,7 @@ fn kubernetes_copy_request(
     destination: &str,
 ) -> ExecuteActionRequest {
     ExecuteActionRequest {
+        participant: None,
         action_id: "upload-tool-or-file-via-k8s".to_string(),
         target_id: target_id.to_string(),
         exec_system_id: None,
@@ -3147,6 +3169,7 @@ fn execute_in_shell_grounds_the_submitted_command_directly() {
     let armory_path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../armory/TTPs");
     let armory = Armory::load_from_dir(armory_path).expect("repository armory should load");
     let mut request = ExecuteActionRequest {
+        participant: None,
         action_id: "execute-in-shell".to_string(),
         target_id,
         exec_system_id: None,
@@ -3198,6 +3221,7 @@ fn execute_in_shell_preserves_nested_shell_variables() {
     let armory = Armory::load_from_dir(armory_path).expect("repository armory should load");
     let command = r#"sh -lc 'for f in /tmp/a; do echo "$f"; done'"#;
     let request = ExecuteActionRequest {
+        participant: None,
         action_id: "execute-in-shell".to_string(),
         target_id,
         exec_system_id: None,
@@ -3263,6 +3287,7 @@ fn prepare_action_resolves_compound_argument_defaults() {
     let exec = campaign
         .prepare_action(
             ExecuteActionRequest {
+                participant: None,
                 action_id: "compound-default".to_string(),
                 target_id,
                 exec_system_id: None,
@@ -3409,6 +3434,7 @@ fn prepare_action_wraps_kubelet_sink_with_ran_ws_envelope() {
     let exec = campaign
         .prepare_action(
             ExecuteActionRequest {
+                participant: None,
                 action_id: "test-kubelet-wrap".to_string(),
                 target_id: target_id.clone(),
                 exec_system_id: None,
@@ -3487,6 +3513,7 @@ fn prepare_action_rejects_discovered_kubelet_path_when_ranplant_is_absent() {
     let error = campaign
         .prepare_action(
             ExecuteActionRequest {
+                participant: None,
                 action_id: "test-kubelet-fallback".to_string(),
                 target_id: target_id.clone(),
                 exec_system_id: None,
@@ -3537,6 +3564,7 @@ fn prepare_action_with_caller_selected_execution_system_routes_to_serviceaccount
     let exec = campaign
         .prepare_action(
             ExecuteActionRequest {
+                participant: None,
                 action_id: "read-token".to_string(),
                 target_id: sa_id.clone(),
                 exec_system_id: Some(entry_id.clone()),
@@ -3595,6 +3623,7 @@ fn token_execution_automatically_uses_controlled_system_for_namespace_target() {
     let exec = campaign
         .prepare_action(
             ExecuteActionRequest {
+                participant: None,
                 action_id: "get-pods".to_string(),
                 target_id: namespace_id.clone(),
                 exec_system_id: None,
@@ -3642,6 +3671,7 @@ fn prepare_action_with_unknown_namespace_source_uses_its_active_session() {
     let exec = campaign
         .prepare_action(
             ExecuteActionRequest {
+                participant: None,
                 action_id: "regular-action".to_string(),
                 target_id: target_id.clone(),
                 exec_system_id: Some(source_id.clone()),
@@ -3689,6 +3719,7 @@ fn prepare_action_with_caller_supplied_source_keeps_direct_execution_for_node_ta
     let exec = campaign
         .prepare_action(
             ExecuteActionRequest {
+                participant: None,
                 action_id: "node-proxy-check".to_string(),
                 target_id: node_id.clone(),
                 exec_system_id: Some(entry_id.clone()),
@@ -3819,6 +3850,7 @@ fn source_side_procedure_keeps_redis_as_target_but_runs_on_foothold() {
     let exec = campaign
         .prepare_action(
             ExecuteActionRequest {
+                participant: None,
                 action_id: "source-side-redis-read".to_string(),
                 target_id: redis_id.clone(),
                 exec_system_id: None,
@@ -3849,6 +3881,7 @@ fn source_side_procedure_rejects_conflicting_explicit_target_execution_hint() {
     let error = campaign
         .prepare_action(
             ExecuteActionRequest {
+                participant: None,
                 action_id: "source-side-redis-read".to_string(),
                 target_id: redis_id.clone(),
                 exec_system_id: Some(redis_id.clone()),
@@ -3878,6 +3911,7 @@ fn source_side_procedure_fails_when_only_target_is_reachable() {
     let error = campaign
         .prepare_action(
             ExecuteActionRequest {
+                participant: None,
                 action_id: "source-side-redis-read".to_string(),
                 target_id: redis_id.clone(),
                 exec_system_id: None,
@@ -3920,6 +3954,7 @@ fn source_side_procedure_rejects_a_source_route_through_target() {
     let error = campaign
         .prepare_action(
             ExecuteActionRequest {
+                participant: None,
                 action_id: "source-side-redis-read".to_string(),
                 target_id: redis_id,
                 exec_system_id: Some(downstream_id),
@@ -3968,6 +4003,7 @@ fn prepare_action_local_command_never_selects_a_remote_source_for_pod_target() {
     let exec = campaign
         .prepare_action(
             ExecuteActionRequest {
+                participant: None,
                 action_id: "test-local-fallback".to_string(),
                 exec_system_id: None,
                 auth_identity_id: None,
@@ -4762,6 +4798,7 @@ fn src_mount_path_grounded_for_non_lateral_ttp() {
     let exec = campaign
         .prepare_action(
             ExecuteActionRequest {
+                participant: None,
                 action_id: "scan-node".to_string(),
                 target_id: target_id.clone(),
                 exec_system_id: Some(exec_id.clone()),
@@ -4929,6 +4966,10 @@ fn build_cleanup_actions_returns_one_action_for_ttp_with_cleanup() {
     push_exec_edge(&mut campaign, BUILTIN_C2_ID, &pod_id);
 
     campaign.execution_records.push(ExecutionRecord {
+        participant: Some(ran_domain::Participant {
+            id: "alice".into(),
+            kind: ran_domain::ParticipantKind::Human,
+        }),
         id: "cmd-1".to_string(),
         ttp_id: "install-pkg".to_string(),
         ttp_name: "Install Package".to_string(),
@@ -4954,6 +4995,7 @@ fn build_cleanup_actions_returns_one_action_for_ttp_with_cleanup() {
         discovered_relations: vec![],
     });
     campaign.execution_records.push(ExecutionRecord {
+        participant: None,
         id: "cmd-2".to_string(),
         ttp_id: "no-cleanup".to_string(),
         ttp_name: "No Cleanup TTP".to_string(),
@@ -4991,8 +5033,19 @@ fn build_cleanup_actions_returns_one_action_for_ttp_with_cleanup() {
         actions[0].is_cleanup,
         "cleanup action must have is_cleanup=true"
     );
+    assert_eq!(
+        actions[0].participant,
+        campaign.execution_records[0].participant
+    );
     assert_eq!(actions[0].ttp.id, "install-pkg_cleanup");
     assert_eq!(actions[0].target_id, pod_id);
+
+    let mut legacy = serde_json::to_value(&campaign.execution_records[0]).unwrap();
+    legacy.as_object_mut().unwrap().remove("participant");
+    let legacy: ExecutionRecord = serde_json::from_value(legacy).unwrap();
+    assert_eq!(legacy.participant, None);
+    campaign.execution_records[0] = legacy;
+    assert_eq!(campaign.build_cleanup_actions(&armory)[0].participant, None);
 }
 
 #[test]
@@ -5005,6 +5058,7 @@ fn build_cleanup_actions_preserves_original_args_in_cleanup_command() {
     push_exec_edge(&mut campaign, BUILTIN_C2_ID, &pod_id);
 
     campaign.execution_records.push(ExecutionRecord {
+        participant: None,
         id: "cmd-1".to_string(),
         ttp_id: "install-pkg".to_string(),
         ttp_name: "Install Package".to_string(),
@@ -5069,6 +5123,7 @@ fn build_cleanup_actions_preserves_kubernetes_auth_identity() {
         ..Ttp::new("create-demo", "Create Demo", "Persistence")
     }]);
     campaign.execution_records.push(ExecutionRecord {
+        participant: None,
         id: "cmd-1".to_string(),
         ttp_id: "create-demo".to_string(),
         ttp_name: "Create Demo".to_string(),
@@ -5146,6 +5201,7 @@ fn active_kubeconfig_keeps_structured_request_for_native_execution() {
     let exec = campaign
         .prepare_action(
             ExecuteActionRequest {
+                participant: None,
                 action_id: "get-namespaces".to_string(),
                 exec_system_id: None,
                 auth_identity_id: Some(credential_id.clone()),
@@ -5225,6 +5281,7 @@ fn active_kubeconfig_request_uses_namespace_target_and_records_request_line() {
     let exec = campaign
         .prepare_action(
             ExecuteActionRequest {
+                participant: None,
                 action_id: "get-pods".to_string(),
                 exec_system_id: None,
                 auth_identity_id: Some(credential_id),
@@ -5397,6 +5454,7 @@ fn deploy_container_uses_selected_identity_namespace_for_cluster_target() {
     let exec = campaign
         .prepare_action(
             ExecuteActionRequest {
+                participant: None,
                 action_id: "deploy-container".to_string(),
                 target_id: cluster_id,
                 exec_system_id: None,
@@ -5449,6 +5507,7 @@ fn valid_accounts_one_shot_targets_selected_pod_authoritatively() {
     let exec = campaign
         .prepare_action(
             ExecuteActionRequest {
+                participant: None,
                 action_id: armory::VALID_ACCOUNTS_KUBECONFIG_ID.to_string(),
                 target_id: pod_id.clone(),
                 exec_system_id: None,
@@ -5515,6 +5574,7 @@ fn valid_accounts_interactive_defaults_to_first_discovered_container() {
     let exec = campaign
         .prepare_action(
             ExecuteActionRequest {
+                participant: None,
                 action_id: armory::VALID_ACCOUNTS_KUBECONFIG_ID.to_string(),
                 target_id: pod_id,
                 exec_system_id: None,
@@ -5553,6 +5613,7 @@ fn valid_accounts_rejects_former_cluster_target_shape() {
     let error = campaign
         .prepare_action(
             ExecuteActionRequest {
+                participant: None,
                 action_id: armory::VALID_ACCOUNTS_KUBECONFIG_ID.to_string(),
                 target_id: cluster_id,
                 exec_system_id: None,
@@ -5583,6 +5644,7 @@ fn valid_accounts_grants_exec_edge_only_after_success() {
         campaign
             .prepare_action(
                 ExecuteActionRequest {
+                    participant: None,
                     action_id: armory::VALID_ACCOUNTS_KUBECONFIG_ID.to_string(),
                     target_id: target_id.to_string(),
                     exec_system_id: None,

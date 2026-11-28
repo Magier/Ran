@@ -484,6 +484,14 @@
 							</div>
 						{/each}
 					{/if}
+				{:else if entry.kind === 'participant-joined'}
+					<div class="border-surface-200-800 flex items-start gap-2 border-b px-3 py-2 text-sm">
+						<Icon icon="mdi:account-plus" class="size-4 shrink-0" aria-hidden="true" />
+						<span class="min-w-0 flex-1 break-all"
+							>{entry.participant.id} ({entry.participant.kind}) joined the campaign</span
+						>
+						{@render timestamp(entry.timestamp)}
+					</div>
 				{:else if isSessionEvent(entry)}
 					<!-- Session lifecycle row: the channel to a host died, or came back -->
 					<div

@@ -1287,6 +1287,7 @@ mod tests {
 
     fn make_cmd(command: &str, exec_system_id: &str) -> ExecTtp {
         ExecTtp {
+            participant: None,
             id: "test-cmd-1".to_string(),
             started_at_ms: 0,
             execution_timeout_seconds: crate::DEFAULT_EXECUTION_TIMEOUT_SECONDS,

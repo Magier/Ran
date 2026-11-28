@@ -592,7 +592,14 @@ export interface components {
 			type: 'ttp-dispatched';
 			data: components['schemas']['TtpDispatchedSseData'];
 		};
+		Participant: {
+			id: string;
+			/** @enum {string} */
+			kind: 'human' | 'agent';
+		};
 		TtpDispatchedSseData: {
+			participant?: components['schemas']['Participant'];
+			isCleanup: boolean;
 			id: string;
 			/** @description Compatibility alias for id. */
 			cmdId: string;
@@ -627,6 +634,10 @@ export interface components {
 			data: components['schemas']['TtpExecutedSseData'];
 		};
 		TtpExecutedSseData: {
+			participant?: components['schemas']['Participant'];
+			isCleanup: boolean;
+			/** Format: int64 */
+			startedAtMs: number;
 			id: string;
 			/** @description Compatibility alias for id. */
 			cmdId: string;
@@ -840,6 +851,10 @@ export interface components {
 			targetId: string;
 		};
 		AttackStep: {
+			participant?: components['schemas']['Participant'];
+			/** Format: uint64 */
+			startedAtMs: number;
+			isCleanup: boolean;
 			id: string;
 			targetId: string;
 			/** @description The full command string sent across this segment - what `fromId` runs. */
@@ -1310,6 +1325,8 @@ export interface components {
 		 *     `parseAudits` is the list of per-effect audit entries.
 		 */
 		ExecutionRecordEntry: {
+			participant?: components['schemas']['Participant'];
+			is_cleanup?: boolean;
 			execution_environment?: components['schemas']['ExecutionEnvironment'];
 			/** @description Physical environment of an outer transport wrapper, when distinct from the payload environment. */
 			transport_environment?: components['schemas']['ExecutionEnvironment'];

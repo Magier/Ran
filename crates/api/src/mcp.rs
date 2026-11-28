@@ -215,6 +215,9 @@ impl<S: ApiService> RanMcpHandler<S> {
             .map(|r| {
                 json!({
                     "id": r.id,
+                    "participant": r.participant,
+                    "started_at_ms": r.started_at_ms,
+                    "is_cleanup": r.is_cleanup,
                     "ttp_id": r.ttp_id,
                     "ttp_name": r.ttp_name,
                     "tactic": r.tactic,
@@ -276,7 +279,11 @@ impl<S: ApiService> RanMcpHandler<S> {
 
     // ---- Execution ---------------------------------------------------------
 
-    async fn tool_execute_action(&self, args: &Value) -> Result<CallToolResult, McpError> {
+    async fn tool_execute_action(
+        &self,
+        args: &Value,
+        participant: Option<ran_domain::Participant>,
+    ) -> Result<CallToolResult, McpError> {
         let action_id = req_str(args, "action_id")?.to_owned();
         let target_id = req_str(args, "target_id")?.to_owned();
         let exec_system_id = opt_str(args, "exec_system_id").map(str::to_owned);
@@ -324,6 +331,7 @@ impl<S: ApiService> RanMcpHandler<S> {
         let result = self
             .api
             .execute_action(ExecuteActionRequest {
+                participant,
                 action_id,
                 target_id,
                 exec_system_id,
@@ -374,6 +382,9 @@ impl<S: ApiService> RanMcpHandler<S> {
                     .collect();
                 return json_result(json!({
                     "cmd_id": record.id,
+                    "participant": record.participant,
+                    "started_at_ms": record.started_at_ms,
+                    "is_cleanup": record.is_cleanup,
                     "ttp_id": record.ttp_id,
                     "target_id": record.target_id,
                     "success": record.success,
@@ -761,8 +772,17 @@ impl<S: ApiService> ServerHandler for RanMcpHandler<S> {
     async fn call_tool(
         &self,
         request: CallToolRequestParams,
-        _context: RequestContext<RoleServer>,
+        context: RequestContext<RoleServer>,
     ) -> Result<CallToolResult, McpError> {
+        let participant = context
+            .extensions
+            .get::<axum::http::request::Parts>()
+            .and_then(|parts| {
+                parts
+                    .extensions
+                    .get::<crate::participant::ParticipantContext>()
+            })
+            .and_then(|context| context.participant.clone());
         let args = Value::Object(request.arguments.unwrap_or_default());
 
         match request.name.as_ref() {
@@ -775,7 +795,7 @@ impl<S: ApiService> ServerHandler for RanMcpHandler<S> {
             "list_ttps" => self.tool_list_ttps(&args).await,
             "get_applicable_ttps" => self.tool_get_applicable_ttps(&args).await,
             "get_ttp_detail" => self.tool_get_ttp_detail(&args).await,
-            "execute_action" => self.tool_execute_action(&args).await,
+            "execute_action" => self.tool_execute_action(&args, participant).await,
             "wait_for_result" => self.tool_wait_for_result(&args).await,
             "check_rbac_goal" => self.tool_check_rbac_goal(&args).await,
             "check_access_level" => self.tool_check_access_level(&args).await,
@@ -817,5 +837,9 @@ pub fn mcp_router<S: ApiService + 'static>(service: S, config: McpConfig) -> axu
         StreamableHttpServerConfig::default(),
     );
 
-    axum::Router::new().route_service("/mcp", mcp_service)
+    axum::Router::new()
+        .route_service("/mcp", mcp_service)
+        .layer(axum::middleware::from_fn(
+            crate::participant::participant_middleware,
+        ))
 }

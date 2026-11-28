@@ -840,10 +840,25 @@ components:
           enum: [ttp-dispatched]
         data:
           $ref: '#/components/schemas/TtpDispatchedSseData'
+    Participant:
+      type: object
+      required: [id, kind]
+      properties:
+        id:
+          type: string
+        kind:
+          type: string
+          enum: [human, agent]
+
     TtpDispatchedSseData:
       type: object
-      required: [id, cmdId, ttp, args, targetId, execSystemId, startedAtMs]
+      required: [id, cmdId, ttp, args, targetId, execSystemId, startedAtMs, isCleanup]
       properties:
+        participant:
+          $ref: '#/components/schemas/Participant'
+        isCleanup:
+          type: boolean
+
         id:
           type: string
         cmdId:
@@ -907,6 +922,8 @@ components:
         - id
         - cmdId
         - actionId
+        - isCleanup
+        - startedAtMs
         - ttp
         - args
         - targetId
@@ -917,6 +934,14 @@ components:
         - results
         - exitCode
       properties:
+        participant:
+          $ref: '#/components/schemas/Participant'
+        isCleanup:
+          type: boolean
+        startedAtMs:
+          type: integer
+          format: int64
+
         id:
           type: string
         cmdId:
@@ -1415,8 +1440,17 @@ components:
         - stdoutBytes
         - stderrBytes
         - startedAt
+        - startedAtMs
+        - isCleanup
         - completedAt
       properties:
+        participant:
+          $ref: '#/components/schemas/Participant'
+        startedAtMs:
+          type: integer
+          format: uint64
+        isCleanup:
+          type: boolean
         id:
           type: string
         targetId:
@@ -2501,6 +2535,11 @@ components:
         - discovered_relations
         - parseAudits
       properties:
+        participant:
+          $ref: '#/components/schemas/Participant'
+        is_cleanup:
+          type: boolean
+
         execution_environment:
           $ref: '#/components/schemas/ExecutionEnvironment'
         transport_environment:

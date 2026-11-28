@@ -558,6 +558,7 @@ mod tests {
 
     fn sample_cmd() -> ExecTtp {
         ExecTtp {
+            participant: None,
             id: "cmd-1".to_string(),
             ttp: Ttp {
                 description: "test".to_string(),

@@ -1906,6 +1906,7 @@ mod tests {
         results: Vec<&str>,
     ) -> crate::ExecutionRecord {
         crate::ExecutionRecord {
+            participant: None,
             id: format!("execution-{}", success),
             ttp_id: "escape-container-via-nsenter".to_string(),
             ttp_name: "Escape container via NSenter".to_string(),
