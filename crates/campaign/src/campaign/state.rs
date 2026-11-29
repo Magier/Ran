@@ -1349,6 +1349,7 @@ mod planner_helper_tests {
 
     fn open_step(id: &str) -> ExecTtp {
         ExecTtp {
+            participant: None,
             id: id.to_string(),
             ttp: armory::Ttp::new("test", "Test", "Execution"),
             procedure: armory::Procedure::new("shell", "echo test"),

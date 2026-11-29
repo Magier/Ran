@@ -236,6 +236,7 @@ mod tests {
 
     fn success_record(ttp_id: &str, target_id: &str) -> ExecutionRecord {
         ExecutionRecord {
+            participant: None,
             id: format!("{ttp_id}-1"),
             ttp_id: ttp_id.to_string(),
             ttp_name: ttp_id.to_string(),

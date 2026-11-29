@@ -30,3 +30,17 @@ pub use types::{
     ExecutionEnvironment, K8sMeta, KnowledgeProvenance, Mount, NameConfidence, OutputTransformKind,
     OwnerRef, Process, SessionInfo, SessionStatus, SoftwareFact, SystemInfo,
 };
+
+/// Caller-supplied attribution, not an authenticated principal.
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub enum ParticipantKind {
+    Human,
+    Agent,
+}
+
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize, PartialEq, Eq)]
+pub struct Participant {
+    pub id: String,
+    pub kind: ParticipantKind,
+}

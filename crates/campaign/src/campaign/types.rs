@@ -7,6 +7,8 @@ use crate::{FactsUpdate, ParseAudit};
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ExecuteActionRequest {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub participant: Option<ran_domain::Participant>,
     pub action_id: String,
     pub exec_system_id: Option<String>,
     #[serde(default)]
@@ -29,6 +31,8 @@ pub struct ExecuteActionRequest {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ExecutedActionEvent {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub participant: Option<ran_domain::Participant>,
     pub id: String,
     pub cmd_id: String,
     pub ttp: Ttp,

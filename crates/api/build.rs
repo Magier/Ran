@@ -214,7 +214,7 @@ pub trait ApiService: Clone + Send + Sync + 'static {
 
     async fn reset_campaign(&self) -> Result<(), ApiError>;
 
-    async fn execute_plan(&self, plan_yaml: String) -> Result<String, ApiError>;
+    async fn execute_plan(&self, plan_yaml: String, participant: Option<ran_domain::Participant>) -> Result<String, ApiError>;
 
     async fn get_plan_status(&self, plan_id: &str) -> Result<serde_json::Value, ApiError>;
 
@@ -230,7 +230,7 @@ pub trait ApiService: Clone + Send + Sync + 'static {
 
     /// Load a plan by file name from the plans directory and start executing it.
     /// Returns the started plan's id.
-    async fn load_plan(&self, filename: String) -> Result<String, ApiError>;
+    async fn load_plan(&self, filename: String, participant: Option<ran_domain::Participant>) -> Result<String, ApiError>;
 }
 
 pub fn router<S: ApiService>(service: S) -> Router {
@@ -561,6 +561,7 @@ fn rust_type_name(schema_name: &str) -> String {
         "Node" => "GraphNode".to_string(),
         "Edge" => "GraphEdge".to_string(),
         "TTP" => "armory::Ttp".to_string(),
+        "Participant" => "ran_domain::Participant".to_string(),
         "ExecutionEntity" => "campaign::EntitySummary".to_string(),
         "ExecutionRelation" => "ran_domain::RelationSummary".to_string(),
         other => other.to_string(),

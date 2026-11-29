@@ -1,4 +1,5 @@
 import type { BootstrapOperation } from '#lib/api/index.js';
+import type { Participant } from '#lib/participant.js';
 
 const RESULT_DETAIL_ACTIONS = new Set(['start-ranplant-session']);
 
@@ -43,6 +44,8 @@ export type TtpActionEntry = {
 	timestamp?: Date;
 	startup?: boolean;
 	detail?: string;
+	participant?: Participant;
+	cleanup?: boolean;
 };
 
 /**
@@ -108,7 +111,15 @@ export type ActionGroup = {
 	score?: number;
 };
 
-export type TopEntry = ActionGroup | EntityEntry | SessionEventEntry;
+export type ParticipantJoinedEntry = {
+	kind: 'participant-joined';
+	id: string;
+	participant: Participant;
+	actionId: string;
+	timestamp?: Date;
+};
+
+export type TopEntry = ActionGroup | EntityEntry | SessionEventEntry | ParticipantJoinedEntry;
 
 /** A historical execution distilled to what the timeline needs to replay it. */
 export type BackfillRecord = {
@@ -126,6 +137,9 @@ export type BackfillRecord = {
 	failReason?: string;
 	detail?: string;
 	timestampMs: number;
+	startedAtMs?: number;
+	participant?: Participant;
+	cleanup?: boolean;
 	effects?: BackfillEffect[];
 };
 
@@ -133,7 +147,51 @@ export type BackfillRecord = {
 export type PendingRecord = Omit<BackfillRecord, 'success' | 'failReason'>;
 
 export class TimelineStore {
-	topEntries = $state<TopEntry[]>([]);
+	private entries = $state<TopEntry[]>([]);
+	private participants = $derived.by(() => {
+		const first = new Map<string, ParticipantJoinedEntry>();
+		for (const entry of [...this.entries].reverse()) {
+			if (entry.kind !== 'action-group') continue;
+			const action = entry.action;
+			if (!action.participant || action.startup || action.cleanup) continue;
+			const previous = first.get(action.participant.id);
+			if (
+				!previous ||
+				(action.timestamp?.getTime() ?? Infinity) < (previous.timestamp?.getTime() ?? Infinity)
+			) {
+				first.set(action.participant.id, {
+					kind: 'participant-joined',
+					id: `participant/${action.participant.id}`,
+					participant: action.participant,
+					actionId: action.id,
+					timestamp: action.timestamp
+				});
+			}
+		}
+		return [...first.values()];
+	});
+	hasMultipleParticipants = $derived(this.participants.length >= 2);
+	topEntries = $derived.by(() => {
+		if (!this.hasMultipleParticipants) return this.entries;
+		const joined = new Map(this.participants.map((entry) => [entry.participant.id, entry]));
+		const result: TopEntry[] = [];
+		for (const entry of this.entries) {
+			result.push(entry);
+			if (entry.kind !== 'action-group') continue;
+			const participant = entry.action.participant;
+			const join = participant && joined.get(participant.id);
+			if (
+				join &&
+				!entry.action.cleanup &&
+				!entry.action.startup &&
+				entry.action.id === join.actionId
+			) {
+				result.push(join);
+				joined.delete(participant!.id);
+			}
+		}
+		return result;
+	});
 	open = $state(true);
 
 	private index = new Map<string, ActionGroup>();
@@ -142,7 +200,7 @@ export class TimelineStore {
 	private sessionEventSeq = 0;
 
 	pendingCount = $derived(
-		this.topEntries.filter(
+		this.entries.filter(
 			(e): e is ActionGroup => e.kind === 'action-group' && e.action.status === 'pending'
 		).length
 	);
@@ -151,10 +209,17 @@ export class TimelineStore {
 	private createGroup(entry: Omit<TtpActionEntry, 'kind'>): ActionGroup {
 		const action: TtpActionEntry = { kind: 'ttp-action', ...entry };
 		const group: ActionGroup = { kind: 'action-group', action, effects: [], collapsed: true };
-		this.topEntries = [group, ...this.topEntries];
-		const proxy = this.topEntries[0] as ActionGroup;
+		this.entries = [group, ...this.entries];
+		const proxy = this.entries[0] as ActionGroup;
 		this.index.set(entry.id, proxy);
 		return proxy;
+	}
+
+	private enrichAttribution(action: TtpActionEntry, entry: Omit<TtpActionEntry, 'kind'>): void {
+		if (entry.participant) action.participant = entry.participant;
+		if (entry.cleanup !== undefined) action.cleanup = entry.cleanup;
+		if (entry.timestamp && (!action.timestamp || entry.timestamp < action.timestamp))
+			action.timestamp = entry.timestamp;
 	}
 
 	addTtpAction(entry: Omit<TtpActionEntry, 'kind'>): void {
@@ -163,6 +228,7 @@ export class TimelineStore {
 		// rather than creating a duplicate, and leave the resolved status intact.
 		const existing = this.index.get(entry.id);
 		if (existing) {
+			this.enrichAttribution(existing.action, entry);
 			existing.action.ttpId = entry.ttpId;
 			existing.action.ttpName = entry.ttpName;
 			if (entry.ttpTitle) existing.action.ttpTitle = entry.ttpTitle;
@@ -204,7 +270,7 @@ export class TimelineStore {
 		// No group to fold into: still worth a row (a created listener whose
 		// action never registered, or a host that called back on its own), and
 		// `entityPrefix` labels it by outcome rather than calling it a discovery.
-		this.topEntries = [entry, ...this.topEntries];
+		this.entries = [entry, ...this.entries];
 	}
 
 	addRelationEvent(entry: RelationEntry): void {
@@ -227,13 +293,13 @@ export class TimelineStore {
 	 */
 	addSessionEvent(entry: Omit<SessionEventEntry, 'kind' | 'id'> & { lost: boolean }): void {
 		const { lost, ...rest } = entry;
-		this.topEntries = [
+		this.entries = [
 			{
 				kind: lost ? 'session-lost' : 'session-restored',
 				id: `session-event/${rest.backendId}/${++this.sessionEventSeq}`,
 				...rest
 			},
-			...this.topEntries
+			...this.entries
 		];
 	}
 
@@ -248,6 +314,7 @@ export class TimelineStore {
 	recordExecutedTtp(entry: Omit<TtpActionEntry, 'kind'>): void {
 		const existing = this.index.get(entry.id);
 		if (existing) {
+			this.enrichAttribution(existing.action, entry);
 			if (entry.args) existing.action.args = entry.args;
 			if (entry.detail) existing.action.detail = entry.detail;
 			if (existing.action.status === 'pending') {
@@ -270,7 +337,9 @@ export class TimelineStore {
 	 * live `ttp-executed` events that race in.
 	 */
 	backfill(records: BackfillRecord[]): void {
-		const ordered = [...records].sort((a, b) => a.timestampMs - b.timestampMs);
+		const ordered = [...records].sort(
+			(a, b) => (a.startedAtMs ?? a.timestampMs) - (b.startedAtMs ?? b.timestampMs)
+		);
 		for (const r of ordered) {
 			this.recordExecutedTtp({
 				id: r.id,
@@ -285,7 +354,9 @@ export class TimelineStore {
 				status: r.partial ? 'partial' : r.success ? 'success' : 'failed',
 				failReason: r.success ? undefined : r.failReason,
 				detail: r.detail,
-				timestamp: new Date(r.timestampMs)
+				timestamp: new Date(r.startedAtMs ?? r.timestampMs),
+				participant: r.participant,
+				cleanup: r.cleanup
 			});
 			for (const effect of r.effects ?? []) {
 				if (effect.kind === 'relation') {
@@ -313,7 +384,9 @@ export class TimelineStore {
 	 * leaves the most recently dispatched on top.
 	 */
 	backfillPending(records: PendingRecord[]): void {
-		const ordered = [...records].sort((a, b) => a.timestampMs - b.timestampMs);
+		const ordered = [...records].sort(
+			(a, b) => (a.startedAtMs ?? a.timestampMs) - (b.startedAtMs ?? b.timestampMs)
+		);
 		for (const r of ordered) {
 			this.addTtpAction({
 				id: r.id,
@@ -326,7 +399,9 @@ export class TimelineStore {
 				execSystemId: r.execSystemId,
 				execSystemName: r.execSystemName,
 				status: 'pending',
-				timestamp: new Date(r.timestampMs)
+				timestamp: new Date(r.startedAtMs ?? r.timestampMs),
+				participant: r.participant,
+				cleanup: r.cleanup
 			});
 		}
 	}
@@ -358,8 +433,8 @@ export class TimelineStore {
 				effects: [],
 				collapsed: true
 			};
-			this.topEntries = [...this.topEntries, group];
-			const proxy = this.topEntries[this.topEntries.length - 1] as ActionGroup;
+			this.entries = [...this.entries, group];
+			const proxy = this.entries[this.entries.length - 1] as ActionGroup;
 			this.index.set(operation.id, proxy);
 
 			for (const effect of operation.effects) {
@@ -377,7 +452,7 @@ export class TimelineStore {
 	}
 
 	toggleGroup(cmdId: string): void {
-		for (const entry of this.topEntries) {
+		for (const entry of this.entries) {
 			if (entry.kind === 'action-group' && entry.action.id === cmdId) {
 				entry.collapsed = !entry.collapsed;
 				return;
@@ -386,7 +461,7 @@ export class TimelineStore {
 	}
 
 	clear(): void {
-		this.topEntries = [];
+		this.entries = [];
 		this.index.clear();
 		this.seenEntityIds.clear();
 		this.seenRelationIds.clear();

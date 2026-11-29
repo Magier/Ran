@@ -1461,6 +1461,7 @@ impl Campaign {
             args,
             armory,
         )?;
+        exec.participant = request.participant;
         exec.reasoning = reasoning;
         exec.execution_timeout_seconds = execution_timeout_seconds;
         Ok(exec)
@@ -2046,6 +2047,7 @@ impl Campaign {
         }
 
         Ok(ExecTtp {
+            participant: None,
             execution_environment,
             transport_environment,
             id: cmd_id,
@@ -2116,6 +2118,7 @@ impl Campaign {
             ) {
                 Ok(mut exec) => {
                     exec.is_cleanup = true;
+                    exec.participant = record.participant.clone();
                     self.cleanup_sources
                         .insert(exec.id.clone(), record.id.clone());
                     actions.push(exec);
@@ -3347,6 +3350,7 @@ impl Campaign {
         Ok(ExecuteActionResult {
             cmd_id: exec.id.clone(),
             event: ExecutedActionEvent {
+                participant: exec.participant.clone(),
                 id: exec.id.clone(),
                 cmd_id: exec.id,
                 ttp: exec.ttp,

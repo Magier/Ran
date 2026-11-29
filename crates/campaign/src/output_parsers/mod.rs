@@ -932,6 +932,7 @@ mod tests {
 
     fn sample_cmd() -> ExecTtp {
         ExecTtp {
+            participant: None,
             id: "cmd-1".to_string(),
             ttp: Ttp {
                 effects: vec!["sys.envvar".to_string()],

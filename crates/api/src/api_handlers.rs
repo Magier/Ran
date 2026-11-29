@@ -612,10 +612,12 @@ pub(crate) async fn calibrate_scoring_handler<S: ApiService>(
 
 pub(crate) async fn execute_action_handler<S: ApiService>(
     State(service): State<S>,
+    axum::Extension(context): axum::Extension<crate::participant::ParticipantContext>,
     axum::Json(cmd): axum::Json<ExecuteActionCmdPayload>,
 ) -> Result<(axum::http::StatusCode, axum::Json<ExecuteActionAck>), ApiError> {
     let execution = service
         .execute_action(campaign::ExecuteActionRequest {
+            participant: context.participant,
             action_id: cmd.action_id,
             exec_system_id: cmd.exec_system_id,
             auth_identity_id: cmd.auth_identity_id,
@@ -817,6 +819,12 @@ pub(crate) struct AttackStepTTP {
 
 #[derive(Debug, Clone, serde::Serialize)]
 pub(crate) struct AttackStep {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub participant: Option<ran_domain::Participant>,
+    #[serde(rename = "startedAtMs")]
+    pub started_at_ms: u64,
+    #[serde(rename = "isCleanup")]
+    pub is_cleanup: bool,
     pub id: String,
     #[serde(rename = "targetId")]
     pub target_id: String,
@@ -864,6 +872,9 @@ pub(crate) struct AttackStep {
 impl From<&campaign::ExecutionRecord> for AttackStep {
     fn from(r: &campaign::ExecutionRecord) -> Self {
         Self {
+            participant: r.participant.clone(),
+            started_at_ms: r.started_at_ms,
+            is_cleanup: r.is_cleanup,
             id: r.id.clone(),
             target_id: r.target_id.clone(),
             command: r.command.clone(),
@@ -917,6 +928,9 @@ impl From<&campaign::ExecutionRecord> for AttackStep {
 impl From<&campaign::ExecTtp> for AttackStep {
     fn from(exec: &campaign::ExecTtp) -> Self {
         Self {
+            participant: exec.participant.clone(),
+            started_at_ms: exec.started_at_ms,
+            is_cleanup: exec.is_cleanup,
             id: exec.id.clone(),
             target_id: exec.target_id.clone(),
             command: exec.procedure.command.clone(),
@@ -1002,6 +1016,9 @@ mod flow_contract_tests {
     fn campaign_flow_serializes_the_documented_ran_json_shape() {
         let flow = AttackFlow {
             steps: vec![AttackStep {
+                participant: None,
+                started_at_ms: 0,
+                is_cleanup: false,
                 id: "cmd-1".to_string(),
                 target_id: "ns/default/pod/demo".to_string(),
                 command: "id".to_string(),
@@ -1114,9 +1131,10 @@ pub(crate) async fn flow_handler<S: ApiService>(
 
 pub(crate) async fn execute_plan_handler<S: ApiService>(
     State(service): State<S>,
+    axum::Extension(context): axum::Extension<crate::participant::ParticipantContext>,
     body: String,
 ) -> Result<axum::Json<serde_json::Value>, ApiError> {
-    let plan_id = service.execute_plan(body).await?;
+    let plan_id = service.execute_plan(body, context.participant).await?;
     Ok(axum::Json(serde_json::json!({ "plan_id": plan_id })))
 }
 
@@ -1161,9 +1179,12 @@ pub(crate) async fn list_plans_handler<S: ApiService>(
 
 pub(crate) async fn load_plan_handler<S: ApiService>(
     State(service): State<S>,
+    axum::Extension(context): axum::Extension<crate::participant::ParticipantContext>,
     axum::Json(body): axum::Json<LoadPlanRequest>,
 ) -> Result<axum::Json<serde_json::Value>, ApiError> {
-    let plan_id = service.load_plan(body.filename).await?;
+    let plan_id = service
+        .load_plan(body.filename, context.participant)
+        .await?;
     Ok(axum::Json(serde_json::json!({ "plan_id": plan_id })))
 }
 

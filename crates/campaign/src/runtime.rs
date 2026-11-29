@@ -78,6 +78,12 @@ pub enum CampaignEvent {
         stderr_bytes: u64,
     },
     TtpExecuted {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        participant: Option<ran_domain::Participant>,
+        #[serde(default)]
+        started_at_ms: u64,
+        #[serde(default)]
+        is_cleanup: bool,
         cmd_id: String,
         action_id: String,
         target_id: String,
@@ -375,6 +381,9 @@ pub fn spawn_c2_event_processor_with_external_parser(
                             .any(|audit| matches!(audit.parse_result, ParseResult::NoParser));
 
                     let _ = campaign_events.publish(CampaignEvent::TtpExecuted {
+                        participant: cmd.participant.clone(),
+                        started_at_ms: cmd.started_at_ms,
+                        is_cleanup: cmd.is_cleanup,
                         cmd_id: cmd.id.clone(),
                         action_id: action_id.clone(),
                         target_id: target_id.clone(),
@@ -1258,6 +1267,7 @@ mod listener_event_tests {
 
     fn external_parser_command(id: &str, target_id: &str) -> c2::ExecTtp {
         c2::ExecTtp {
+            participant: None,
             id: id.to_string(),
             ttp: Ttp {
                 effects: vec!["test.external-parser".to_string()],
@@ -2111,6 +2121,7 @@ mod tests {
         state.insert_entity(&target);
         let procedure = armory::Procedure::new("noop", "true");
         let cmd = c2::ExecTtp {
+            participant: None,
             id: "cmd-audit-redaction".to_string(),
             ttp: Ttp {
                 effects: vec!["test.failure-audit".to_string()],

@@ -5,12 +5,15 @@
 	import Icon from '@iconify/svelte';
 	import { Switch } from '@skeletonlabs/skeleton-svelte';
 	import { tick } from 'svelte';
+	import { timeline } from '#lib/stores/timelineStore.svelte.js';
 
 	interface ActionDetailProps {
 		step: AttackStep;
+		hasMultipleParticipants?: boolean;
 	}
 
-	let { step }: ActionDetailProps = $props();
+	let { step, hasMultipleParticipants }: ActionDetailProps = $props();
+	const showParticipant = $derived(hasMultipleParticipants ?? timeline.hasMultipleParticipants);
 	const campaignState = getCampaignState();
 	const liveOutput = $derived(campaignState.getExecutionOutput(step?.id ?? ''));
 	let status = $derived(
@@ -167,6 +170,31 @@
 			<div class="pr-2">Completed:</div>
 			<code class="inline text-base">{step.completedAt}</code>
 		</div>
+		{#if showParticipant}
+			<div class="mt-4 flex items-center justify-start">
+				<div class="pr-2">Initiated by</div>
+				{#if step.participant}
+					<span class="inline-flex min-w-0 items-center gap-1.5">
+						<span
+							role="img"
+							aria-label={step.participant.kind === 'human' ? 'Human' : 'Agent'}
+							title={step.participant.kind === 'human' ? 'Human' : 'Agent'}
+						>
+							<Icon
+								icon={step.participant.kind === 'human'
+									? 'mdi:account-outline'
+									: 'mdi:robot-outline'}
+								class="size-4 shrink-0"
+								aria-hidden="true"
+							/>
+						</span>
+						<span class="break-all">{step.participant.id}</span>
+					</span>
+				{:else}
+					<span>Unknown participant</span>
+				{/if}
+			</div>
+		{/if}
 		<div class="mt-4 flex justify-start">
 			<div class="pr-2">Status</div>
 			<div class={['badge', badgeStyle]}>{status}</div>

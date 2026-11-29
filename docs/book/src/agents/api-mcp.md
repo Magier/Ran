@@ -4,6 +4,104 @@ Ran exposes its campaign state and invocation surface via a REST API and a Model
 Context Protocol (MCP) server. This lets agents drive emulation sessions
 programmatically without the web UI.
 
+## Participant attribution
+
+Participant labels distinguish human operators from agents. They are **caller-supplied
+attribution, not authentication**. Ran does not verify ownership of an ID. Anyone
+who can reach the service can reuse another participant's label. Keep the service
+inside a trusted local environment or behind your own access controls. Labels do
+not grant or restrict permissions.
+
+REST and MCP HTTP clients may send both headers on every request:
+
+```sh
+curl http://localhost:8080/api/campaign-state \
+  -H 'X-Ran-Participant-Id: analyst-alice' \
+  -H 'X-Ran-Participant-Kind: human'
+```
+
+Use `agent` for an agent. IDs are case-sensitive, 1 to 128 ASCII letters,
+digits, or `._:@-`. Supply both headers or neither. Invalid, incomplete,
+or repeated headers return HTTP 400 before dispatch. Without headers the
+request is unidentified; legacy single-operator requests still work.
+Choose a stable ID and reuse it across interfaces when representing the same
+participant. This is a label, so do not put secrets in it.
+
+Configure MCP transports to send these same HTTP headers to `/mcp` on **every
+request**, including calls after initialization. MCP session IDs remain transport
+identifiers, not participant IDs. Reconnecting with the same headers preserves
+the label; omitting headers on an existing session is unidentified, not a remembered label.
+No registration or session-wide identity mutation is required.
+
+The web UI generates a `human-<UUID>` label, displays it in the Ran menu, and
+sends it on REST requests. It stores the ID in browser local storage, shared by tabs on the same origin and
+browser profile. Different profiles or origins get different IDs. Clearing
+storage changes the ID on the next page load. When storage is blocked the label
+lasts only for the page lifetime. This identifies a browser profile, not a
+verified person. The browser's read-only EventSource connection does not send
+participant headers; no presence or connected-participant roster is tracked.
+
+Kubernetes `auth_identity_id` / `authIdentityId` still selects credentials used
+by an action. It is independent of the participant label and is not inferred
+from it. Authorization headers are not interpreted as participant identity.
+
+Participant labels travel with dispatched actions and are retained in execution
+records, including preparation failures. Actions started by a submitted or loaded
+plan inherit the participant label from the request that started the plan;
+startup plans and CLI actions without a participant remain unidentified. REST
+execution records and attack flow, MCP action history and results, and existing action SSE events expose the optional
+`participant` object (`id`, `kind`). Old records and requests without headers have
+no participant label. There is no public identity-inspection endpoint or tool.
+
+The operation timeline stays unchanged while only one identified participant has
+acted. Once two distinct participant IDs have initiated actions, it shows a join
+entry at each participant's first action and an "Initiated by" field in action
+drawers, including earlier actions. Unidentified actions do not count as another
+participant. In a multi-participant campaign their drawers show "Unknown
+participant". Reusing the same ID does not create another participant, even if
+the kind changes. Attribution stays visible for the rest of that campaign.
+
+"Joined" means first action, not connection or presence. Read requests do not
+count. Startup knowledge and cleanup do not create join entries. Join entries
+are derived from action history, not a separate participant registry, and are
+rebuilt on reload. Reset clears this history along with the campaign. There
+are no leave events or online-status indicators.
+
+MCP clients query campaign state and poll `wait_for_result`; there are no new
+participant or campaign-change notifications. Existing action events carry
+attribution for connected web clients. Independent-client attribution tests do
+not establish correctness for every concurrent action or semantic conflict.
+Task claims, conflict resolution, and duplicate suppression are not implemented.
+
+### Try shared attribution locally
+
+1. Open Ran's UI and execute one available benign action. The timeline should
+   show no participant-join entries or participant fields in action drawers yet.
+2. From an MCP client, configure a different ID with kind `agent`, or send a
+   REST action request with both headers. Choose an action and target from the
+   current campaign, not an arbitrary command:
+
+   ```sh
+   curl -X POST http://localhost:8080/api/action/execute \
+     -H 'Content-Type: application/json' \
+     -H 'X-Ran-Participant-Id: agent-test' \
+     -H 'X-Ran-Participant-Kind: agent' \
+     -d '{"actionId":"<available-ttp-id>","targetId":"<known-entity-id>"}'
+   ```
+
+3. The connected UI should now show join entries for both IDs. Open each action
+   drawer to see its initiator. There should be no repeated participant badges
+   on action rows. Reload and check that the join entries remain without
+   duplication. A third action from the same ID should not add another join.
+4. Inspect `/api/execution-records` to verify the stored `participant` values.
+   From MCP, inspect `get_attack_flow` or `wait_for_result` for the action's
+   command ID. A read request alone should never add a join entry.
+
+All existing shared mutations remain accessible to callers who can reach Ran.
+In particular, **campaign reset can interrupt other clients' work**. Participant
+labels do not make reset safe or authorized. This is not a production
+multi-user security boundary.
+
 ## REST API
 
 When `ran emulate` is running, the API is available at `http://localhost:8080`
