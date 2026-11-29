@@ -572,6 +572,38 @@ describe('TimelineStore', () => {
 			});
 		});
 
+		it('replays overlapping actions by start time before their later completions', () => {
+			const record = {
+				ttpId: 'list',
+				ttpName: 'List',
+				targetId: '',
+				targetName: '',
+				success: true
+			};
+			store.backfill([
+				{ ...record, id: 'alice-second', participant: human, startedAtMs: 2000, timestampMs: 3000 },
+				{ ...record, id: 'bob-first', participant: agent, startedAtMs: 4000, timestampMs: 5000 },
+				{ ...record, id: 'alice-first', participant: human, startedAtMs: 1000, timestampMs: 9000 },
+				{ ...record, id: 'legacy', timestampMs: 3500 }
+			]);
+			const chronological = [...store.topEntries].reverse();
+			expect(
+				chronological.map((entry) => (entry.kind === 'action-group' ? entry.action.id : entry.id))
+			).toEqual([
+				`participant/${human.id}`,
+				'alice-first',
+				'alice-second',
+				'legacy',
+				`participant/${agent.id}`,
+				'bob-first'
+			]);
+			expect(
+				chronological.map((entry) =>
+					(entry.kind === 'action-group' ? entry.action.timestamp : entry.timestamp)?.getTime()
+				)
+			).toEqual([1000, 1000, 2000, 3500, 4000, 4000]);
+		});
+
 		it('restores pending participants and uses start rather than completion time after reload', () => {
 			store.backfill([
 				{

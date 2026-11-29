@@ -337,7 +337,9 @@ export class TimelineStore {
 	 * live `ttp-executed` events that race in.
 	 */
 	backfill(records: BackfillRecord[]): void {
-		const ordered = [...records].sort((a, b) => a.timestampMs - b.timestampMs);
+		const ordered = [...records].sort(
+			(a, b) => (a.startedAtMs ?? a.timestampMs) - (b.startedAtMs ?? b.timestampMs)
+		);
 		for (const r of ordered) {
 			this.recordExecutedTtp({
 				id: r.id,
@@ -382,7 +384,9 @@ export class TimelineStore {
 	 * leaves the most recently dispatched on top.
 	 */
 	backfillPending(records: PendingRecord[]): void {
-		const ordered = [...records].sort((a, b) => a.timestampMs - b.timestampMs);
+		const ordered = [...records].sort(
+			(a, b) => (a.startedAtMs ?? a.timestampMs) - (b.startedAtMs ?? b.timestampMs)
+		);
 		for (const r of ordered) {
 			this.addTtpAction({
 				id: r.id,
