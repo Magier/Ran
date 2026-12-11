@@ -4967,6 +4967,7 @@ fn build_cleanup_actions_returns_one_action_for_ttp_with_cleanup() {
 
     campaign.execution_records.push(ExecutionRecord {
         participant: Some(ran_domain::Participant {
+            name: None,
             id: "alice".into(),
             kind: ran_domain::ParticipantKind::Human,
         }),

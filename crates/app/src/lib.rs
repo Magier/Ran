@@ -49,6 +49,8 @@ fn namespace_ui_config(filter: &NamespaceFilter) -> NamespaceUiConfig {
 
 #[derive(Clone)]
 pub struct AppState {
+    participants: api::participant::Participants,
+    viewers: api::viewers::ViewerPresence,
     /// Live Kubernetes client for the active kubeconfig context. `None` when
     /// startup could not authenticate (e.g. the current context uses an
     /// exec-auth plugin that failed to produce credentials). Cluster-facing
@@ -116,6 +118,8 @@ impl AppState {
             .map(|p| load_decision_log(p))
             .unwrap_or_default();
         Self {
+            participants: Default::default(),
+            viewers: Default::default(),
             campaign_operations: Arc::new(tokio::sync::RwLock::new(())),
             k8s,
             campaign,
@@ -136,6 +140,16 @@ impl AppState {
             plans_dir,
             kubetier_catalog: Arc::new(kubetier_catalog),
         }
+    }
+
+    pub fn with_viewer_presence(mut self, presence: api::viewers::ViewerPresence) -> Self {
+        self.viewers = presence;
+        self
+    }
+
+    pub fn with_participants(mut self, participants: api::participant::Participants) -> Self {
+        self.participants = participants;
+        self
     }
 
     /// Append a captured operator decision to the in-memory log and, if a sidecar
@@ -367,6 +381,13 @@ pub struct PlanSummary {
 
 #[async_trait::async_trait]
 impl ApiService for AppState {
+    fn viewer_presence(&self) -> api::viewers::ViewerPresence {
+        self.viewers.clone()
+    }
+    fn participant_store(&self) -> api::participant::Participants {
+        self.participants.clone()
+    }
+
     fn ui_config(&self) -> UiConfig {
         UiConfig {
             namespaces: namespace_ui_config(&self.namespace_filter),
@@ -1988,6 +2009,13 @@ pub fn router(state: AppState, mcp_config: api::McpConfig) -> Router {
 }
 
 pub async fn start(cfg: ServerConfig) -> Result<()> {
+    let participants = api::participant::Participants::load(
+        cfg.config_path
+            .clone()
+            .unwrap_or_else(|| PathBuf::from("ran.yaml"))
+            .with_extension("participants.json"),
+    )
+    .map_err(anyhow::Error::msg)?;
     let kubeconfig_path = kubeconfig_path_or_err(cfg.kubeconfig)?;
     let active_kubeconfig = resolve_kubeconfig(kubeconfig_path.clone(), None)?;
     // Startup no longer aborts when the active kubeconfig context cannot
@@ -2081,7 +2109,8 @@ pub async fn start(cfg: ServerConfig) -> Result<()> {
         campaign_events.clone(),
         cfg.plans_dir.clone(),
         kubetier_catalog,
-    );
+    )
+    .with_participants(participants);
 
     let campaign_entity_count = state
         .campaign
@@ -3022,6 +3051,7 @@ mod campaign_sse_tests {
             &["pod-a".to_string()],
             0,
             Some(ran_domain::Participant {
+                name: None,
                 id: "agent-123".into(),
                 kind: ran_domain::ParticipantKind::Agent,
             }),

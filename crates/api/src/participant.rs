@@ -1,230 +1,246 @@
 //! Caller-supplied attribution, never an authenticated principal.
 
 use axum::{
-    extract::Request,
-    http::{HeaderMap, StatusCode},
+    extract::{Request, State},
+    http::StatusCode,
     middleware::Next,
     response::Response,
     Json,
 };
-use serde::Serialize;
-
 pub use ran_domain::{Participant, ParticipantKind};
+use serde::{Deserialize, Serialize};
+use std::{
+    path::{Path, PathBuf},
+    sync::{Arc, RwLock},
+};
 
-/// Missing labels remain unidentified for compatibility with existing clients.
+#[derive(Clone, Default)]
+pub struct Participants(Arc<RwLock<Registry>>);
+
+#[derive(Default)]
+struct Registry {
+    profiles: Vec<Participant>,
+    path: Option<PathBuf>,
+}
+
+impl Participants {
+    pub fn load(path: PathBuf) -> Result<Self, String> {
+        let profiles: Vec<Participant> = match std::fs::read(&path) {
+            Ok(data) => {
+                serde_json::from_slice(&data).map_err(|e| format!("{}: {e}", path.display()))?
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Vec::new(),
+            Err(e) => return Err(format!("{}: {e}", path.display())),
+        };
+        let mut ids = std::collections::HashSet::new();
+        for profile in &profiles {
+            if uuid::Uuid::parse_str(&profile.id).is_err() || !ids.insert(profile.id.clone()) {
+                return Err("invalid or duplicate participant ID in registry".into());
+            }
+            let name = profile
+                .name
+                .as_deref()
+                .ok_or("missing participant name in registry")?;
+            if validate_name(name)? != name {
+                return Err("participant name in registry must be trimmed".into());
+            }
+        }
+        Ok(Self(Arc::new(RwLock::new(Registry {
+            profiles,
+            path: Some(path),
+        }))))
+    }
+
+    pub fn list(&self) -> Result<Vec<Participant>, String> {
+        Ok(self
+            .0
+            .read()
+            .map_err(|_| "participant registry lock poisoned")?
+            .profiles
+            .clone())
+    }
+
+    pub fn create(&self, name: &str, kind: ParticipantKind) -> Result<Participant, String> {
+        let name = validate_name(name)?;
+        let mut registry = self
+            .0
+            .write()
+            .map_err(|_| "participant registry lock poisoned")?;
+        let profile = Participant {
+            id: uuid::Uuid::new_v4().to_string(),
+            name: Some(name),
+            kind,
+        };
+        let mut profiles = registry.profiles.clone();
+        profiles.push(profile.clone());
+        if let Some(path) = &registry.path {
+            persist(path, &profiles)?;
+        }
+        registry.profiles = profiles;
+        Ok(profile)
+    }
+
+    pub(crate) fn resolve(&self, id: &str) -> Result<Participant, &'static str> {
+        self.0
+            .read()
+            .map_err(|_| "participant registry lock poisoned")?
+            .profiles
+            .iter()
+            .find(|p| p.id == id)
+            .cloned()
+            .ok_or("unknown participant ID")
+    }
+}
+
+fn persist(path: &Path, profiles: &[Participant]) -> Result<(), String> {
+    use std::io::Write;
+    let temp = path.with_extension(format!("{}.tmp", uuid::Uuid::new_v4()));
+    let result = (|| {
+        let data = serde_json::to_vec_pretty(profiles).map_err(|e| e.to_string())?;
+        let mut file = std::fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&temp)
+            .map_err(|e| e.to_string())?;
+        file.write_all(&data).map_err(|e| e.to_string())?;
+        file.sync_all().map_err(|e| e.to_string())?;
+        std::fs::rename(&temp, path).map_err(|e| e.to_string())
+    })();
+    if result.is_err() {
+        let _ = std::fs::remove_file(&temp);
+    }
+    result
+}
+
+fn validate_name(name: &str) -> Result<String, String> {
+    if name.chars().any(char::is_control) {
+        return Err("participant name must not contain control characters".into());
+    }
+    let name = name.trim();
+    if name.is_empty() || name.chars().count() > 80 {
+        return Err("participant name must contain 1-80 characters".into());
+    }
+    Ok(name.to_owned())
+}
+
 #[derive(Debug, Clone, Default, Serialize, PartialEq, Eq)]
 pub struct ParticipantContext {
     pub participant: Option<Participant>,
 }
 
-impl ParticipantContext {
-    fn from_headers(headers: &HeaderMap) -> Result<Self, &'static str> {
-        let read = |name| -> Result<Option<&str>, &'static str> {
-            let mut values = headers.get_all(name).iter();
-            let value = values.next();
-            if values.next().is_some() {
-                return Err("participant headers must not be repeated");
-            }
-            value
-                .map(|v| v.to_str().map_err(|_| "invalid participant header"))
-                .transpose()
-        };
-        let id = read("x-ran-participant-id")?;
-        let kind = read("x-ran-participant-kind")?;
-        match (id, kind) {
-            (None, None) => Ok(Self::default()),
-            (Some(id), Some(kind)) => {
-                if id.is_empty()
-                    || id.len() > 128
-                    || !id
-                        .bytes()
-                        .all(|b| b.is_ascii_alphanumeric() || b"._:@-".contains(&b))
-                {
-                    return Err("participant ID must be 1-128 ASCII letters, digits, or ._:@-");
-                }
-                let kind = match kind {
-                    "human" => ParticipantKind::Human,
-                    "agent" => ParticipantKind::Agent,
-                    _ => return Err("participant kind must be human or agent"),
-                };
-                Ok(Self {
-                    participant: Some(Participant {
-                        id: id.to_owned(),
-                        kind,
-                    }),
-                })
-            }
-            _ => Err("supply both X-Ran-Participant-Id and X-Ran-Participant-Kind"),
-        }
-    }
-}
-
-pub(crate) async fn participant_middleware(
+pub(crate) async fn participant_middleware<S: crate::ApiService>(
+    State(service): State<S>,
     mut request: Request,
     next: Next,
 ) -> Result<Response, (StatusCode, Json<serde_json::Value>)> {
-    let context = ParticipantContext::from_headers(request.headers()).map_err(|error| {
+    let headers = request.headers();
+    let result = (|| {
+        if headers.contains_key("x-ran-participant-kind") {
+            return Err("send only X-Ran-Participant-Id, not X-Ran-Participant-Kind");
+        }
+        let mut values = headers.get_all("x-ran-participant-id").iter();
+        let id = values.next();
+        if values.next().is_some() {
+            return Err("participant headers must not be repeated");
+        }
+        let participant = id
+            .map(|id| {
+                let id = id.to_str().map_err(|_| "invalid participant header")?;
+                service.participant_store().resolve(id)
+            })
+            .transpose()?;
+        Ok(ParticipantContext { participant })
+    })();
+    let context = result.map_err(|error| {
         (
             StatusCode::BAD_REQUEST,
-            Json(serde_json::json!({ "error": error })),
+            Json(serde_json::json!({"error": error})),
         )
     })?;
     request.extensions_mut().insert(context);
     Ok(next.run(request).await)
 }
 
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct CreateParticipant {
+    name: String,
+    kind: ParticipantKind,
+}
+
+pub(crate) async fn list<S: crate::ApiService>(
+    State(service): State<S>,
+) -> Result<Json<Vec<Participant>>, crate::ApiError> {
+    service
+        .participant_store()
+        .list()
+        .map(Json)
+        .map_err(crate::ApiError::internal)
+}
+
+pub(crate) async fn create<S: crate::ApiService>(
+    State(service): State<S>,
+    Json(input): Json<CreateParticipant>,
+) -> Result<(StatusCode, Json<Participant>), crate::ApiError> {
+    validate_name(&input.name).map_err(crate::ApiError::bad_request)?;
+    let profile = service
+        .participant_store()
+        .create(&input.name, input.kind)
+        .map_err(crate::ApiError::internal)?;
+    Ok((StatusCode::CREATED, Json(profile)))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
-    use axum::{http::HeaderValue, routing::get, Extension, Router};
 
-    async fn inspect_participant(
-        Extension(context): Extension<ParticipantContext>,
-    ) -> Json<ParticipantContext> {
-        Json(context)
-    }
-    use serde_json::{json, Value};
-
-    fn labels(id: &str, kind: &str) -> HeaderMap {
-        let mut headers = HeaderMap::new();
-        headers.insert("x-ran-participant-id", id.parse().unwrap());
-        headers.insert("x-ran-participant-kind", kind.parse().unwrap());
-        headers
+    #[test]
+    fn registry_persists_concurrent_creates_and_rejects_bad_files() {
+        let path =
+            std::env::temp_dir().join(format!("ran-participants-{}.json", uuid::Uuid::new_v4()));
+        let registry = Participants::load(path.clone()).unwrap();
+        let threads: Vec<_> = (0..12)
+            .map(|i| {
+                let registry = registry.clone();
+                std::thread::spawn(move || {
+                    registry
+                        .create(&format!(" Agent {i} "), ParticipantKind::Agent)
+                        .unwrap()
+                })
+            })
+            .collect();
+        let profiles: Vec<_> = threads.into_iter().map(|t| t.join().unwrap()).collect();
+        assert_eq!(registry.list().unwrap().len(), 12);
+        let loaded = Participants::load(path.clone()).unwrap();
+        for profile in profiles {
+            assert_eq!(loaded.resolve(&profile.id).unwrap(), profile);
+        }
+        std::fs::write(&path, b"broken").unwrap();
+        assert!(Participants::load(path.clone()).is_err());
+        let profile = registry.list().unwrap()[0].clone();
+        std::fs::write(
+            &path,
+            serde_json::to_vec(&vec![&profile, &profile]).unwrap(),
+        )
+        .unwrap();
+        assert!(Participants::load(path.clone()).is_err());
+        std::fs::remove_file(path).unwrap();
     }
 
     #[test]
-    fn validates_labels_without_treating_credentials_as_participants() {
+    fn failed_persistence_does_not_register_profiles_and_legacy_records_load() {
+        let parent = std::env::temp_dir().join(format!("ran-missing-{}", uuid::Uuid::new_v4()));
+        let registry = Participants::load(parent.join("participants.json")).unwrap();
+        assert!(registry.create("Alice", ParticipantKind::Human).is_err());
+        assert!(registry.list().unwrap().is_empty());
+        for name in ["", "   ", "line\nname", &"x".repeat(81)] {
+            assert!(registry.create(name, ParticipantKind::Human).is_err());
+        }
+        let legacy: Participant = serde_json::from_str(r#"{"id":"alice","kind":"human"}"#).unwrap();
+        assert_eq!(legacy.name, None);
         assert_eq!(
-            ParticipantContext::from_headers(&HeaderMap::new()),
-            Ok(ParticipantContext::default())
+            serde_json::to_value(legacy).unwrap(),
+            serde_json::json!({"id":"alice", "kind":"human"})
         );
-        for kind in ["human", "agent"] {
-            let context = ParticipantContext::from_headers(&labels("alice._:@-123", kind)).unwrap();
-            assert_eq!(context.participant.unwrap().id, "alice._:@-123");
-        }
-        assert!(ParticipantContext::from_headers(&labels(&"a".repeat(128), "human")).is_ok());
-        for id in [
-            "".to_owned(),
-            "a".repeat(129),
-            "has space".to_owned(),
-            "a/b".to_owned(),
-        ] {
-            assert!(ParticipantContext::from_headers(&labels(&id, "human")).is_err());
-        }
-        for kind in ["", "Human", "serviceaccount", "robot"] {
-            assert!(ParticipantContext::from_headers(&labels("alice", kind)).is_err());
-        }
-        for missing in ["x-ran-participant-id", "x-ran-participant-kind"] {
-            let mut headers = labels("alice", "human");
-            headers.remove(missing);
-            assert!(ParticipantContext::from_headers(&headers).is_err());
-        }
-        for repeated in ["x-ran-participant-id", "x-ran-participant-kind"] {
-            let mut headers = labels("alice", "human");
-            let value = headers[repeated].clone();
-            headers.append(repeated, value);
-            assert!(ParticipantContext::from_headers(&headers).is_err());
-        }
-        let mut headers = labels("alice", "human");
-        headers.insert(
-            "x-ran-participant-id",
-            HeaderValue::from_bytes(&[0xff]).unwrap(),
-        );
-        assert!(ParticipantContext::from_headers(&headers).is_err());
-
-        let mut credentials = HeaderMap::new();
-        credentials.insert(
-            "authorization",
-            "Bearer kubernetes-service-account-token".parse().unwrap(),
-        );
-        credentials.insert(
-            "impersonate-user",
-            "system:serviceaccount:default:runner".parse().unwrap(),
-        );
-        assert_eq!(
-            ParticipantContext::from_headers(&credentials),
-            Ok(ParticipantContext::default())
-        );
-    }
-
-    #[tokio::test]
-    async fn simultaneous_http_clients_keep_request_scoped_identity() {
-        let _ = rustls::crypto::ring::default_provider().install_default();
-        let router = Router::new()
-            .route("/test/participant", get(inspect_participant))
-            .layer(axum::middleware::from_fn(participant_middleware));
-        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-        let url = format!("http://{}/test/participant", listener.local_addr().unwrap());
-        let server = tokio::spawn(async move { axum::serve(listener, router).await.unwrap() });
-        let human = reqwest::Client::builder()
-            .default_headers(labels("alice", "human"))
-            .build()
-            .unwrap();
-        let agent = reqwest::Client::builder()
-            .default_headers(labels("agent-123", "agent"))
-            .build()
-            .unwrap();
-        let unidentified = reqwest::Client::new();
-        let fetch = |client: reqwest::Client, url: String| async move {
-            let response = client.get(url).send().await.unwrap();
-            assert_eq!(response.status(), StatusCode::OK);
-            serde_json::from_str::<Value>(&response.text().await.unwrap()).unwrap()
-        };
-        for _ in 0..3 {
-            let (human_result, agent_result, unidentified_result) = tokio::join!(
-                fetch(human.clone(), url.clone()),
-                fetch(agent.clone(), url.clone()),
-                fetch(unidentified.clone(), url.clone()),
-            );
-            assert_eq!(
-                human_result,
-                json!({"participant": {"id": "alice", "kind": "human"}})
-            );
-            assert_eq!(
-                agent_result,
-                json!({"participant": {"id": "agent-123", "kind": "agent"}})
-            );
-            assert_eq!(unidentified_result, json!({"participant": null}));
-        }
-        let credential_response = unidentified
-            .get(&url)
-            .header("authorization", "Bearer kubernetes-service-account-token")
-            .header("impersonate-user", "system:serviceaccount:default:runner")
-            .send()
-            .await
-            .unwrap();
-        assert_eq!(credential_response.status(), StatusCode::OK);
-        assert_eq!(
-            serde_json::from_str::<Value>(&credential_response.text().await.unwrap()).unwrap(),
-            json!({"participant": null})
-        );
-
-        for headers in [
-            labels("alice", "robot"),
-            labels("has space", "human"),
-            {
-                let mut headers = labels("alice", "human");
-                headers.remove("x-ran-participant-kind");
-                headers
-            },
-            {
-                let mut headers = labels("alice", "human");
-                headers.append("x-ran-participant-id", "alice".parse().unwrap());
-                headers
-            },
-        ] {
-            let response = unidentified
-                .get(&url)
-                .headers(headers)
-                .send()
-                .await
-                .unwrap();
-            assert_eq!(response.status(), StatusCode::BAD_REQUEST);
-            let error: Value = serde_json::from_str(&response.text().await.unwrap()).unwrap();
-            assert!(error["error"].is_string());
-        }
-        // A rejected request must not affect the next request on the same client.
-        assert_eq!(fetch(unidentified, url).await, json!({"participant": null}));
-        server.abort();
     }
 }

@@ -484,11 +484,13 @@
 							</div>
 						{/each}
 					{/if}
-				{:else if entry.kind === 'participant-joined'}
-					<div class="border-surface-200-800 flex items-start gap-2 border-b px-3 py-2 text-sm">
-						<Icon icon="mdi:account-plus" class="size-4 shrink-0" aria-hidden="true" />
+				{:else if entry.kind === 'viewer-joined' || entry.kind === 'viewer-left'}
+					<div
+						class="border-surface-200-800 text-surface-500 flex items-start gap-2 border-b px-3 py-2 text-sm"
+					>
+						<Icon icon="mdi:eye-outline" class="size-4 shrink-0" aria-hidden="true" />
 						<span class="min-w-0 flex-1 break-all"
-							>{entry.participant.id} ({entry.participant.kind}) joined the campaign</span
+							>{entry.viewer.label} {entry.kind === 'viewer-joined' ? 'is watching' : 'left'}</span
 						>
 						{@render timestamp(entry.timestamp)}
 					</div>
@@ -521,7 +523,7 @@
 						</div>
 						{@render timestamp(entry.timestamp)}
 					</div>
-				{:else}
+				{:else if 'entityId' in entry}
 					<!-- Standalone entity row (no parent action) -->
 					<div
 						class="border-surface-200-800 hover:bg-surface-200-800 flex items-start gap-2 border-b px-3 py-2 text-sm"

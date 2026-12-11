@@ -11,6 +11,7 @@ import type { KubetierCatalog, LocalPermissionAssessment, UiConfig } from '#lib/
 import { showToast, type ToastType } from '#lib/components/toaster.js';
 import { getRanAPI, RanAPI, type SseEventMap } from '#lib/ran_api.js';
 import { timeline } from '#lib/stores/timelineStore.svelte.js';
+import { isOwnViewerId } from '#lib/participant.js';
 import { DEFAULT_NAMESPACE_UI_CONFIG } from '#lib/namespace_filter.js';
 
 // Great video how to build stores in Svelte 5: https://www.youtube.com/watch?v=kMBDsyozllk
@@ -138,6 +139,19 @@ export class CampaignState {
 		this.api.on('armory-loaded', (data) => {
 			this.armory = parseArmory(data);
 		});
+		// Viewer presence rides on the shared event stream, so it must be
+		// tracked here rather than in a route: it stays current across client-side
+		// navigation and no snapshot is lost when another page mounts first.
+		// The roster keeps every viewer, including own entries: whether a viewer
+		// counts as "own" changes over time (grace after switching profiles), and
+		// discarded entries could never come back without a new join event. Own
+		// entries only stay out of the join/leave rows; visibility is recomputed
+		// where the roster is displayed.
+		this.api.on('viewers', (data) => timeline.replaceViewers(data.viewers));
+		this.api.on('viewer-joined', (data) =>
+			timeline.viewerJoined(data, isOwnViewerId(data.viewerId))
+		);
+		this.api.on('viewer-left', (data) => timeline.viewerLeft(data, isOwnViewerId(data.viewerId)));
 		this.api.on('facts-changed', () => this.#queueLiveRefresh());
 		this.api.on('parse-audited', (data) => {
 			const audits = data.audits;

@@ -86,7 +86,11 @@ fn main() -> Result<()> {
     generated.push_str(&generate_named_schema_type(schemas, "SseParseAudit")?);
     generated.push('\n');
 
+    generated.push_str(&generate_named_schema_type(schemas, "Viewer")?);
     let sse_data_schema_names = [
+        "ViewersSseData",
+        "ViewerJoinedSseData",
+        "ViewerLeftSseData",
         "ArmoryLoadedSseData",
         "FactsChangedSseData",
         "EntityMergedSseData",
@@ -167,6 +171,9 @@ impl IntoResponse for ApiError {
 
 #[async_trait::async_trait]
 pub trait ApiService: Clone + Send + Sync + 'static {
+    fn participant_store(&self) -> crate::participant::Participants;
+    fn viewer_presence(&self) -> crate::viewers::ViewerPresence;
+
     async fn get_running_pods(
         &self,
         params: GetRunningPodsParams,

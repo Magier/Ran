@@ -5,15 +5,13 @@
 	import Icon from '@iconify/svelte';
 	import { Switch } from '@skeletonlabs/skeleton-svelte';
 	import { tick } from 'svelte';
-	import { timeline } from '#lib/stores/timelineStore.svelte.js';
 
 	interface ActionDetailProps {
 		step: AttackStep;
-		hasMultipleParticipants?: boolean;
 	}
 
-	let { step, hasMultipleParticipants }: ActionDetailProps = $props();
-	const showParticipant = $derived(hasMultipleParticipants ?? timeline.hasMultipleParticipants);
+	let { step }: ActionDetailProps = $props();
+	const showParticipant = $derived(step.participant !== undefined);
 	const campaignState = getCampaignState();
 	const liveOutput = $derived(campaignState.getExecutionOutput(step?.id ?? ''));
 	let status = $derived(
@@ -188,10 +186,10 @@
 								aria-hidden="true"
 							/>
 						</span>
-						<span class="break-all">{step.participant.id}</span>
+						<span class="break-all" title={step.participant.id}
+							>{step.participant.name ?? step.participant.id}</span
+						>
 					</span>
-				{:else}
-					<span>Unknown participant</span>
 				{/if}
 			</div>
 		{/if}

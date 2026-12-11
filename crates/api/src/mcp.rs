@@ -831,6 +831,7 @@ pub fn mcp_router<S: ApiService + 'static>(service: S, config: McpConfig) -> axu
     let shared_config = Arc::new(config);
 
     let session_manager = Arc::new(LocalSessionManager::default());
+    let middleware_service = service.clone();
     let mcp_service = StreamableHttpService::new(
         move || Ok(RanMcpHandler::new(service.clone(), shared_config.clone())),
         session_manager,
@@ -839,7 +840,8 @@ pub fn mcp_router<S: ApiService + 'static>(service: S, config: McpConfig) -> axu
 
     axum::Router::new()
         .route_service("/mcp", mcp_service)
-        .layer(axum::middleware::from_fn(
-            crate::participant::participant_middleware,
+        .layer(axum::middleware::from_fn_with_state(
+            middleware_service,
+            crate::participant::participant_middleware::<S>,
         ))
 }

@@ -1,3 +1,4 @@
+import { SvelteDate } from 'svelte/reactivity';
 import type { BootstrapOperation } from '#lib/api/index.js';
 import type { Participant } from '#lib/participant.js';
 
@@ -111,15 +112,15 @@ export type ActionGroup = {
 	score?: number;
 };
 
-export type ParticipantJoinedEntry = {
-	kind: 'participant-joined';
+export type Viewer = { viewerId: string; label: string };
+export type ViewerEventEntry = {
+	kind: 'viewer-joined' | 'viewer-left';
 	id: string;
-	participant: Participant;
-	actionId: string;
+	viewer: Viewer;
 	timestamp?: Date;
 };
 
-export type TopEntry = ActionGroup | EntityEntry | SessionEventEntry | ParticipantJoinedEntry;
+export type TopEntry = ActionGroup | EntityEntry | SessionEventEntry | ViewerEventEntry;
 
 /** A historical execution distilled to what the timeline needs to replay it. */
 export type BackfillRecord = {
@@ -148,50 +149,41 @@ export type PendingRecord = Omit<BackfillRecord, 'success' | 'failReason'>;
 
 export class TimelineStore {
 	private entries = $state<TopEntry[]>([]);
-	private participants = $derived.by(() => {
-		const first = new Map<string, ParticipantJoinedEntry>();
-		for (const entry of [...this.entries].reverse()) {
-			if (entry.kind !== 'action-group') continue;
-			const action = entry.action;
-			if (!action.participant || action.startup || action.cleanup) continue;
-			const previous = first.get(action.participant.id);
-			if (
-				!previous ||
-				(action.timestamp?.getTime() ?? Infinity) < (previous.timestamp?.getTime() ?? Infinity)
-			) {
-				first.set(action.participant.id, {
-					kind: 'participant-joined',
-					id: `participant/${action.participant.id}`,
-					participant: action.participant,
-					actionId: action.id,
-					timestamp: action.timestamp
-				});
-			}
-		}
-		return [...first.values()];
-	});
-	hasMultipleParticipants = $derived(this.participants.length >= 2);
-	topEntries = $derived.by(() => {
-		if (!this.hasMultipleParticipants) return this.entries;
-		const joined = new Map(this.participants.map((entry) => [entry.participant.id, entry]));
-		const result: TopEntry[] = [];
-		for (const entry of this.entries) {
-			result.push(entry);
-			if (entry.kind !== 'action-group') continue;
-			const participant = entry.action.participant;
-			const join = participant && joined.get(participant.id);
-			if (
-				join &&
-				!entry.action.cleanup &&
-				!entry.action.startup &&
-				entry.action.id === join.actionId
-			) {
-				result.push(join);
-				joined.delete(participant!.id);
-			}
-		}
-		return result;
-	});
+	topEntries = $derived(this.entries);
+	viewers = $state<Record<string, Viewer>>({});
+	private viewerEventSeq = 0;
+
+	replaceViewers(viewers: Viewer[]): void {
+		this.viewers = Object.fromEntries(viewers.map((viewer) => [viewer.viewerId, viewer]));
+	}
+
+	viewerJoined(viewer: Viewer, own = false): void {
+		const alreadyWatching = this.viewers[viewer.viewerId];
+		this.viewers = { ...this.viewers, [viewer.viewerId]: viewer };
+		if (alreadyWatching || own) return;
+		this.addViewerEvent('viewer-joined', viewer);
+	}
+
+	viewerLeft(viewer: Viewer, own = false): void {
+		if (!this.viewers[viewer.viewerId]) return;
+		const remaining = { ...this.viewers };
+		delete remaining[viewer.viewerId];
+		this.viewers = remaining;
+		if (own) return;
+		this.addViewerEvent('viewer-left', viewer);
+	}
+
+	private addViewerEvent(kind: ViewerEventEntry['kind'], viewer: Viewer): void {
+		this.entries = [
+			{
+				kind,
+				id: `viewer-event/${++this.viewerEventSeq}`,
+				viewer: { ...viewer },
+				timestamp: new SvelteDate()
+			},
+			...this.entries
+		];
+	}
 	open = $state(true);
 
 	private index = new Map<string, ActionGroup>();

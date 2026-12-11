@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { RanAPI } from './ran_api';
+import { getRanAPI, RanAPI } from './ran_api';
 
 class FakeEventSource {
 	static readonly CONNECTING = 0;
@@ -43,6 +43,108 @@ afterEach(() => {
 });
 
 describe('RanAPI event subscriptions', () => {
+	it('switches SSE presence when a restored profile changes the identity', async () => {
+		vi.stubGlobal('EventSource', FakeEventSource);
+		const storage = new Map([['ran.participant.id', 'two']]);
+		vi.stubGlobal('window', {
+			location: { href: 'http://localhost/' },
+			sessionStorage: { getItem: () => null, setItem: () => {} },
+			localStorage: {
+				getItem: (key: string) => storage.get(key) ?? null,
+				setItem: (key: string, value: string) => storage.set(key, value),
+				removeItem: (key: string) => storage.delete(key)
+			}
+		});
+		// Bootstrap fails: the stream connects anonymously.
+		const fetchMock = vi.fn(async (_input: RequestInfo | URL): Promise<Response> => {
+			throw new Error('profiles unreachable');
+		});
+		vi.stubGlobal('fetch', fetchMock);
+		const api = getRanAPI();
+		const connecting = api.connect();
+		await new Promise((resolve) => setTimeout(resolve));
+		const first = FakeEventSource.instances[0];
+		first.open();
+		await connecting;
+		expect(new URL(first.url, 'http://localhost').searchParams.has('participant')).toBe(false);
+
+		// The REST middleware retries initialization and restores the saved profile.
+		fetchMock.mockImplementation(async (input: RequestInfo | URL) => {
+			const url = input instanceof Request ? input.url : String(input);
+			return new Response(
+				JSON.stringify(
+					url.endsWith('/api/participants') ? [{ id: 'two', name: 'Alex', kind: 'human' }] : []
+				),
+				{ headers: { 'Content-Type': 'application/json' } }
+			);
+		});
+		const { initializeParticipants } = await import('./participant.js');
+		await initializeParticipants();
+		const second = FakeEventSource.instances[1];
+		expect(second).toBeDefined();
+		expect(first.readyState).toBe(FakeEventSource.CLOSED);
+		expect(new URL(second.url, 'http://localhost').searchParams.get('participant')).toBe('two');
+		api.disconnect();
+	});
+
+	it('still connects when the profile bootstrap fails and switches on later selection', async () => {
+		vi.stubGlobal('EventSource', FakeEventSource);
+		vi.stubGlobal('window', {
+			location: { href: 'http://localhost/' },
+			sessionStorage: { getItem: () => null, setItem: () => {} }
+		});
+		vi.stubGlobal(
+			'fetch',
+			vi.fn(() => Promise.reject(new Error('profiles unreachable')))
+		);
+		const participantModule = await import('./participant.js');
+		participantModule.selectBrowserParticipant(undefined);
+		const api = new RanAPI();
+		const connecting = api.connect();
+		// The rejected profile bootstrap is awaited before the stream connects.
+		await new Promise((resolve) => setTimeout(resolve));
+		const first = FakeEventSource.instances[0];
+		first.open();
+		await connecting;
+		const firstUrl = new URL(first.url, 'http://localhost');
+		expect(firstUrl.searchParams.has('participant')).toBe(false);
+		expect(firstUrl.searchParams.get('viewer')).toBeTruthy();
+
+		const { selectBrowserParticipant } = await import('./participant.js');
+		selectBrowserParticipant({ id: 'one', name: 'Alex', kind: 'human' });
+		api.refreshViewerIdentity();
+		const second = FakeEventSource.instances[1];
+		expect(first.readyState).toBe(FakeEventSource.CLOSED);
+		expect(new URL(second.url, 'http://localhost').searchParams.get('participant')).toBe('one');
+		api.disconnect();
+	});
+
+	it('reconnects presence with the selected identity while retaining the viewer token', async () => {
+		vi.stubGlobal('EventSource', FakeEventSource);
+		const { selectBrowserParticipant } = await import('./participant.js');
+		selectBrowserParticipant({ id: 'one', name: 'Alex', kind: 'human' });
+		const api = new RanAPI();
+		const connecting = api.connect();
+		const first = FakeEventSource.instances[0];
+		first.open();
+		await connecting;
+		const firstUrl = new URL(first.url, 'http://localhost');
+		expect(firstUrl.searchParams.get('participant')).toBe('one');
+		selectBrowserParticipant({ id: 'two', name: 'Alex', kind: 'agent' });
+		api.refreshViewerIdentity();
+		const second = FakeEventSource.instances[1];
+		const secondUrl = new URL(second.url, 'http://localhost');
+		expect(first.readyState).toBe(FakeEventSource.CLOSED);
+		expect(secondUrl.searchParams.get('participant')).toBe('two');
+		expect(secondUrl.searchParams.get('viewer')).toBe(firstUrl.searchParams.get('viewer'));
+		selectBrowserParticipant(undefined);
+		api.refreshViewerIdentity();
+		expect(
+			new URL(FakeEventSource.instances[2].url, 'http://localhost').searchParams.has('participant')
+		).toBe(false);
+		api.disconnect();
+	});
+
 	function deliver(api: RanAPI, type: string, data: unknown) {
 		const testApi = api as unknown as {
 			handleSSEMessage(event: MessageEvent): void;
@@ -113,7 +215,10 @@ describe('RanAPI event subscriptions', () => {
 
 		const replacement = FakeEventSource.instances[1];
 		expect(first.readyState).toBe(FakeEventSource.CLOSED);
-		expect(replacement.url).toBe('/events');
+		expect(new URL(replacement.url, 'http://localhost').pathname).toBe('/events');
+		expect(new URL(replacement.url, 'http://localhost').searchParams.get('viewer')).toMatch(
+			/^[0-9a-f-]{36}$/
+		);
 		replacement.open();
 
 		expect(replacement.listeners.has('ttp-executed')).toBe(true);

@@ -32,7 +32,6 @@
 	const nodeWidth = 240; // values are manually read from rendered nodes
 	const nodeHeight = 95;
 	let selectedStep: AttackStep | null = $state(null);
-	let hasMultipleParticipants = $state(false);
 
 	function convertStep(step: AttackStep): Node {
 		return {
@@ -92,12 +91,6 @@
 		.then((result: AttackFlow) => {
 			console.log('Campaign flow:', result);
 			const { steps, edges: es } = result;
-			hasMultipleParticipants =
-				new Set(
-					steps
-						.filter((step) => !step.isCleanup && step.participant)
-						.map((step) => step.participant!.id)
-				).size >= 2;
 			const laidOutElements = layOutElements(steps.map(convertStep), es.map(convertEdge), 'TB');
 
 			nodes = laidOutElements.nodes;
@@ -140,11 +133,7 @@
 	</SvelteFlow>
 </div>
 
-<AttackStepDrawer
-	step={selectedStep}
-	{hasMultipleParticipants}
-	onclose={() => (selectedStep = null)}
-/>
+<AttackStepDrawer step={selectedStep} onclose={() => (selectedStep = null)} />
 
 <style>
 	:global(.svelte-flow__node) {

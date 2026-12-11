@@ -17,11 +17,62 @@
 	import Icon from '@iconify/svelte';
 	import { Dialog, Menu, Portal } from '@skeletonlabs/skeleton-svelte';
 	import { onMount, tick } from 'svelte';
-	import { getBrowserParticipant } from '#lib/participant.js';
+	import {
+		createParticipant,
+		getBrowserParticipant,
+		initializeParticipants,
+		loadParticipants,
+		selectBrowserParticipant,
+		type Participant
+	} from '#lib/participant.js';
 
-	let participantId = $state('');
+	let participant = $state<Participant>();
+	let profiles = $state<Participant[]>([]);
+	let showProfiles = $state(false);
+	let profilesLoading = $state(false);
+	let profileSaving = $state(false);
+	let profileError = $state('');
+	let profileName = $state('');
+	let profileKind = $state<Participant['kind']>('human');
+
+	async function refreshProfiles(refresh = false) {
+		profilesLoading = true;
+		profileError = '';
+		try {
+			profiles = await (refresh ? loadParticipants() : initializeParticipants());
+			participant = getBrowserParticipant();
+		} catch (error) {
+			profileError = (error as Error).message;
+		} finally {
+			profilesLoading = false;
+		}
+	}
+
+	function chooseProfile(profile: Participant | undefined) {
+		selectBrowserParticipant(profile);
+		ranAPI.refreshViewerIdentity();
+		participant = getBrowserParticipant();
+		showProfiles = false;
+	}
+
+	async function saveProfile() {
+		if (!profileName.trim()) return;
+		profileSaving = true;
+		profileError = '';
+		try {
+			const profile = await createParticipant(profileName.trim(), profileKind);
+			profiles = [...profiles, profile];
+			chooseProfile(profile);
+			profileName = '';
+		} catch (error) {
+			profileError = (error as Error).message;
+		} finally {
+			profileSaving = false;
+		}
+	}
+
 	onMount(() => {
-		participantId = getBrowserParticipant()?.id ?? '';
+		void refreshProfiles();
 	});
 
 	const campaignState = getCampaignState();
@@ -108,6 +159,10 @@
 		let { value } = event;
 
 		switch (value) {
+			case 'profiles':
+				showProfiles = true;
+				void refreshProfiles(true);
+				break;
 			case 'toggle_auto_open_read_files':
 				break;
 			case 'reset':
@@ -149,11 +204,16 @@
 			<Menu.Content class="z-[110]">
 				<Menu.ItemGroup>
 					<Menu.ItemGroupLabel>Settings</Menu.ItemGroupLabel>
-					{#if participantId}
-						<p class="px-3 py-2 text-xs" title="Caller-supplied label, not authentication">
-							Human participant: {participantId}
-						</p>
-					{/if}
+					<Menu.Item value="profiles">
+						<Menu.ItemText>
+							<span class="flex items-center gap-2" title={participant?.id}>
+								<Icon
+									icon={participant?.kind === 'agent' ? 'mdi:robot-outline' : 'mdi:account-outline'}
+								/>
+								{participant ? (participant.name ?? participant.id) : 'Choose profile'}
+							</span>
+						</Menu.ItemText>
+					</Menu.Item>
 					<Menu.OptionItem
 						type="checkbox"
 						value="toggle_auto_open_read_files"
@@ -271,6 +331,77 @@
 						>
 							{planSaving ? 'Saving…' : 'Save'}
 						</button>
+					</div>
+				</form>
+			</Dialog.Content>
+		</Dialog.Positioner>
+	</Portal>
+</Dialog>
+
+<Dialog open={showProfiles} onOpenChange={(e) => (showProfiles = e.open)}>
+	<Portal>
+		<Dialog.Backdrop class="bg-surface-50-950/50 fixed inset-0 z-50" />
+		<Dialog.Positioner class="fixed inset-0 z-50 flex items-center justify-center">
+			<Dialog.Content class="card bg-surface-100-900 w-full max-w-sm space-y-4 p-5 shadow-xl">
+				<h2 class="text-lg font-semibold">Participant profile</h2>
+				<p class="text-surface-500 text-sm">Attribution only, not authentication.</p>
+				{#if profileError}<p role="alert" class="text-error-500">{profileError}</p>{/if}
+				{#if profilesLoading}<p>Loading profiles…</p>{/if}
+				<div class="max-h-56 space-y-1 overflow-y-auto">
+					<button
+						class="btn preset-tonal w-full"
+						disabled={profilesLoading}
+						onclick={() => chooseProfile(undefined)}>Unidentified</button
+					>
+					{#each profiles as profile (profile.id)}
+						<button
+							class="btn preset-tonal w-full justify-start"
+							title={profile.id}
+							disabled={profilesLoading}
+							onclick={() => chooseProfile(profile)}
+						>
+							<Icon icon={profile.kind === 'human' ? 'mdi:account-outline' : 'mdi:robot-outline'} />
+							<span class="min-w-0 text-left"
+								><span class="block truncate">{profile.name ?? profile.id}</span><span
+									class="block text-xs opacity-60">{profile.id}</span
+								></span
+							>
+							{#if participant?.id === profile.id}<span class="ml-auto" aria-label="Selected"
+									>✓</span
+								>{/if}
+						</button>
+					{/each}
+				</div>
+				<form
+					class="space-y-3"
+					onsubmit={(event) => {
+						event.preventDefault();
+						void saveProfile();
+					}}
+				>
+					<h3 class="font-medium">Create profile</h3>
+					<label class="block space-y-1"
+						><span class="text-sm">Name</span><input
+							class="input w-full"
+							bind:value={profileName}
+							required
+						/></label
+					>
+					<label class="block space-y-1"
+						><span class="text-sm">Kind</span><select class="select w-full" bind:value={profileKind}
+							><option value="human">Human</option><option value="agent">Agent</option></select
+						></label
+					>
+					<div class="flex justify-end gap-2">
+						<button type="button" class="btn preset-tonal" onclick={() => (showProfiles = false)}
+							>Close</button
+						>
+						<button
+							type="submit"
+							class="btn preset-filled-primary-500"
+							disabled={profilesLoading || profileSaving || !profileName.trim()}
+							>{profileSaving ? 'Creating…' : 'Create and select'}</button
+						>
 					</div>
 				</form>
 			</Dialog.Content>

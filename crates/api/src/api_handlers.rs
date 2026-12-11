@@ -182,9 +182,42 @@ pub(crate) struct ExecuteActionAck {
 
 // --- Handlers ----------------------------------------------------------------
 
+#[derive(serde::Deserialize)]
+pub(crate) struct ViewerQuery {
+    participant: Option<String>,
+    viewer: Option<String>,
+}
+
 pub(crate) async fn events_sse_handler<S: ApiService>(
     State(service): State<S>,
-) -> impl axum::response::IntoResponse {
+    Query(query): Query<ViewerQuery>,
+) -> Result<impl axum::response::IntoResponse, ApiError> {
+    if query
+        .viewer
+        .as_ref()
+        .is_some_and(|token| token.is_empty() || token.chars().count() > 128)
+    {
+        return Err(ApiError::bad_request(
+            "viewer token must contain 1-128 characters",
+        ));
+    }
+    let (key, label) = if let Some(id) = query.participant {
+        let profile = service
+            .participant_store()
+            .resolve(&id)
+            .map_err(ApiError::bad_request)?;
+        (format!("p:{id}"), Some(profile.name.unwrap_or(id)))
+    } else {
+        (
+            format!(
+                "a:{}",
+                query
+                    .viewer
+                    .unwrap_or_else(|| uuid::Uuid::new_v4().to_string())
+            ),
+            None,
+        )
+    };
     let armory = service
         .get_armory(GetArmoryParams {
             tactic: None,
@@ -192,7 +225,7 @@ pub(crate) async fn events_sse_handler<S: ApiService>(
         })
         .await
         .unwrap_or_default();
-    events_handler(armory).await
+    Ok(events_handler(armory, service.viewer_presence(), key, label).await)
 }
 
 pub(crate) async fn graph_handler<S: ApiService>(

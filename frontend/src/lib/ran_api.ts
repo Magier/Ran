@@ -20,7 +20,13 @@
  * ```
  */
 import createClient from 'openapi-fetch';
-import { participantHeaders } from './participant.js';
+import {
+	getBrowserParticipant,
+	getViewerToken,
+	initializeParticipants,
+	onParticipantSelectionChange,
+	participantHeaders
+} from './participant.js';
 import type { components, paths } from '#lib/api/gen_types.js';
 import type {
 	Graph,
@@ -79,13 +85,15 @@ export class RanAPI {
 	private connectionStateListeners = new Set<(state: BackendConnectionState) => void>();
 	private reconnectTimer?: ReturnType<typeof setTimeout>;
 	private reconnectEnabled = false;
+	private connectedParticipantId: string | null = null;
 	private eventSourceUrl = '/events';
 	private initialConnectionPromise?: Promise<void>;
 	private resolveInitialConnection?: () => void;
 
 	constructor() {
 		this.restClient.use({
-			onRequest({ request }) {
+			async onRequest({ request }) {
+				if (typeof window !== 'undefined') await initializeParticipants();
 				for (const [name, value] of Object.entries(participantHeaders())) {
 					request.headers.set(name, value);
 				}
@@ -93,9 +101,20 @@ export class RanAPI {
 		});
 	}
 
-	connect(url?: string): Promise<void> {
+	async connect(url?: string): Promise<void> {
+		// Enabled before anything can fail: a rejected profile bootstrap must not
+		// leave the API in a state where neither the reconnect fallback nor a
+		// later identity refresh can start the event connection. Presence then
+		// begins anonymous and switches once a profile is selected.
 		this.reconnectEnabled = true;
 		this.eventSourceUrl = url ?? '/events';
+		if (typeof window !== 'undefined') {
+			try {
+				await initializeParticipants();
+			} catch {
+				// The profile picker reports the error; the stream still connects.
+			}
+		}
 		if (this.eventSource?.readyState === EventSource.OPEN) return Promise.resolve();
 
 		if (!this.initialConnectionPromise) {
@@ -111,8 +130,18 @@ export class RanAPI {
 		this.clearReconnectTimer();
 		this.eventSource?.close();
 		this.sseEventListeners.clear();
-		console.info('Connecting to SSE at', this.eventSourceUrl);
-		const eventSource = new EventSource(this.eventSourceUrl);
+		const url = new URL(
+			this.eventSourceUrl,
+			typeof window === 'undefined' ? 'http://localhost' : window.location.href
+		);
+		const participant = getBrowserParticipant();
+		this.connectedParticipantId = participant?.id ?? null;
+		if (participant) url.searchParams.set('participant', participant.id);
+		else url.searchParams.delete('participant');
+		url.searchParams.set('viewer', getViewerToken());
+		const address = this.eventSourceUrl.startsWith('/') ? `${url.pathname}${url.search}` : url.href;
+		console.info('Connecting to SSE at', address);
+		const eventSource = new EventSource(address);
 		this.eventSource = eventSource;
 
 		eventSource.onopen = () => {
@@ -152,6 +181,15 @@ export class RanAPI {
 
 		// SSE events from the backend use named events, which are registered
 		// dynamically above and in on().
+	}
+
+	refreshViewerIdentity(): void {
+		if (!this.reconnectEnabled || !this.eventSource) return;
+		if (this.connectedParticipantId === (getBrowserParticipant()?.id ?? null)) return;
+		this.eventSource.close();
+		this.eventSource = undefined;
+		this.setConnectionState('connecting');
+		this.connectSSE();
 	}
 
 	private scheduleReconnectFallback(eventSource: EventSource) {
@@ -495,6 +533,11 @@ export class RanAPI {
 
 // Singleton instance
 const ranAPI = new RanAPI();
+
+// A restored or newly picked profile must also switch the SSE viewer identity,
+// not just REST attribution; otherwise other clients keep seeing this tab under
+// its previous (anonymous) presence until it reconnects for another reason.
+onParticipantSelectionChange(() => ranAPI.refreshViewerIdentity());
 
 export function getRanAPI(): RanAPI {
 	return ranAPI;
