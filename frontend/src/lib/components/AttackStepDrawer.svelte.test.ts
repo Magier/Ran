@@ -1,5 +1,5 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/svelte';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import type { AttackStep } from '#lib/api/index.js';
 import AttackStepDrawer from './AttackStepDrawer.svelte';
 
