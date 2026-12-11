@@ -7,6 +7,7 @@ pub mod participant;
 mod permission_assessments;
 mod sse;
 mod state_conversions;
+pub mod viewers;
 
 pub use api_handlers::frontend_handler;
 pub use mcp::McpConfig;
@@ -23,6 +24,10 @@ pub fn frontend_router() -> axum::Router {
 
 pub fn router_with_sse<S: ApiService>(service: S) -> axum::Router {
     axum::Router::new()
+        .route(
+            "/api/participants",
+            axum::routing::get(participant::list::<S>).post(participant::create::<S>),
+        )
         .route(
             "/events",
             axum::routing::get(api_handlers::events_sse_handler::<S>),
@@ -138,9 +143,10 @@ pub fn router_with_sse<S: ApiService>(service: S) -> axum::Router {
             axum::routing::get(api_handlers::plan_status_handler::<S>),
         )
         .with_state(service.clone())
-        .merge(router(service))
-        .layer(axum::middleware::from_fn(
-            participant::participant_middleware,
+        .merge(router(service.clone()))
+        .layer(axum::middleware::from_fn_with_state(
+            service,
+            participant::participant_middleware::<S>,
         ))
 }
 

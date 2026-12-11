@@ -532,144 +532,36 @@ describe('TimelineStore', () => {
 		expect(store.topEntries).toHaveLength(1);
 	});
 
-	describe('participant attribution', () => {
-		const human = { id: 'operator-1', kind: 'human' as const };
-		const agent = { id: 'agent-1', kind: 'agent' as const };
-		const joins = () => store.topEntries.filter((entry) => entry.kind === 'participant-joined');
-
-		it('keeps a single participant quiet, then restores one join per distinct ID', () => {
-			store.addTtpAction(makeTtpEntry({ id: 'human-first', participant: human }));
+	describe('live viewer presence', () => {
+		const alex = { viewerId: 'one', label: 'Alex' };
+		const anotherAlex = { viewerId: 'two', label: 'Alex' };
+		it('replaces snapshots without generating historical rows', () => {
+			store.replaceViewers([alex, anotherAlex]);
+			expect(Object.values(store.viewers)).toHaveLength(2);
+			store.replaceViewers([anotherAlex]);
+			expect(Object.values(store.viewers)).toEqual([anotherAlex]);
+			expect(store.topEntries).toEqual([]);
+		});
+		it('adds quiet join and leave rows and deduplicates repeat events', () => {
+			store.viewerJoined(alex);
+			store.viewerJoined(alex);
+			store.viewerJoined(anotherAlex);
+			expect(Object.values(store.viewers)).toHaveLength(2);
+			store.viewerLeft(alex);
+			store.viewerLeft(alex);
+			expect(Object.values(store.viewers)).toEqual([anotherAlex]);
+			expect(store.topEntries.map((entry) => entry.kind)).toEqual([
+				'viewer-left',
+				'viewer-joined',
+				'viewer-joined'
+			]);
+		});
+		it('keeps per-action attribution without synthetic first-action joins', () => {
 			store.addTtpAction(
-				makeTtpEntry({ id: 'human-second', participant: { ...human, kind: 'agent' } })
+				makeTtpEntry({ participant: { id: 'human', kind: 'human', name: 'Alex' } })
 			);
-			expect(joins()).toHaveLength(0);
-			store.addTtpAction(makeTtpEntry({ id: 'agent-first', participant: agent }));
-			expect(joins()).toHaveLength(2);
-			expect(store.hasMultipleParticipants).toBe(true);
-			const chronological = [...store.topEntries].reverse();
-			expect(chronological[0]).toMatchObject({ kind: 'participant-joined', participant: human });
-			expect(chronological[1]).toMatchObject({ action: { id: 'human-first' } });
-		});
-
-		it('enriches completion-before-ack without losing attribution, start time, or resolved status', () => {
-			store.recordExecutedTtp(makeExecutedEntry({ id: 'raced', timestamp: new Date(3000) }));
-			store.addTtpAction(
-				makeTtpEntry({ id: 'raced', participant: human, timestamp: new Date(1000) })
-			);
-			store.addTtpAction(
-				makeTtpEntry({ id: 'other', participant: agent, timestamp: new Date(2000) })
-			);
-			expect(joins()).toHaveLength(2);
-			expect(joins().find((entry) => entry.participant.id === human.id)?.timestamp).toEqual(
-				new Date(1000)
-			);
-			expect(
-				store.topEntries.find(
-					(entry) => entry.kind === 'action-group' && entry.action.id === 'raced'
-				)
-			).toMatchObject({
-				action: { status: 'success', participant: human, timestamp: new Date(1000) }
-			});
-		});
-
-		it('replays overlapping actions by start time before their later completions', () => {
-			const record = {
-				ttpId: 'list',
-				ttpName: 'List',
-				targetId: '',
-				targetName: '',
-				success: true
-			};
-			store.backfill([
-				{ ...record, id: 'alice-second', participant: human, startedAtMs: 2000, timestampMs: 3000 },
-				{ ...record, id: 'bob-first', participant: agent, startedAtMs: 4000, timestampMs: 5000 },
-				{ ...record, id: 'alice-first', participant: human, startedAtMs: 1000, timestampMs: 9000 },
-				{ ...record, id: 'legacy', timestampMs: 3500 }
-			]);
-			const chronological = [...store.topEntries].reverse();
-			expect(
-				chronological.map((entry) => (entry.kind === 'action-group' ? entry.action.id : entry.id))
-			).toEqual([
-				`participant/${human.id}`,
-				'alice-first',
-				'alice-second',
-				'legacy',
-				`participant/${agent.id}`,
-				'bob-first'
-			]);
-			expect(
-				chronological.map((entry) =>
-					(entry.kind === 'action-group' ? entry.action.timestamp : entry.timestamp)?.getTime()
-				)
-			).toEqual([1000, 1000, 2000, 3500, 4000, 4000]);
-		});
-
-		it('restores pending participants and uses start rather than completion time after reload', () => {
-			store.backfill([
-				{
-					id: 'finished',
-					ttpId: 'list',
-					ttpName: 'List',
-					targetId: '',
-					targetName: '',
-					success: true,
-					timestampMs: 9000,
-					startedAtMs: 1000,
-					participant: human
-				}
-			]);
-			store.backfillPending([
-				{
-					id: 'pending',
-					ttpId: 'list',
-					ttpName: 'List',
-					targetId: '',
-					targetName: '',
-					timestampMs: 2000,
-					participant: agent
-				}
-			]);
-			expect(
-				joins()
-					.map((entry) => entry.timestamp?.getTime())
-					.sort()
-			).toEqual([1000, 2000]);
-			expect(store.pendingCount).toBe(1);
-			store.clear();
-			expect(store.hasMultipleParticipants).toBe(false);
-		});
-
-		it('moves the join to an earlier action learned after a later completion', () => {
-			store.recordExecutedTtp(
-				makeExecutedEntry({ id: 'later', participant: human, timestamp: new Date(5000) })
-			);
-			store.recordExecutedTtp(
-				makeExecutedEntry({ id: 'other', participant: agent, timestamp: new Date(2000) })
-			);
-			store.backfillPending([
-				{
-					id: 'earlier',
-					ttpId: 'list',
-					ttpName: 'List',
-					targetId: '',
-					targetName: '',
-					timestampMs: 1000,
-					participant: human
-				}
-			]);
-			expect(joins()).toHaveLength(2);
-			expect(joins().find((entry) => entry.participant.id === human.id)).toMatchObject({
-				actionId: 'earlier',
-				timestamp: new Date(1000)
-			});
-		});
-
-		it('does not count unknown, startup, or cleanup actions as participants', () => {
-			store.addTtpAction(makeTtpEntry({ id: 'known', participant: human }));
-			store.addTtpAction(makeTtpEntry({ id: 'unknown' }));
-			store.addTtpAction(makeTtpEntry({ id: 'cleanup', participant: agent, cleanup: true }));
-			store.addTtpAction(makeTtpEntry({ id: 'startup', participant: agent, startup: true }));
-			expect(joins()).toHaveLength(0);
+			expect(store.topEntries).toHaveLength(1);
+			expect(store.topEntries[0]).toMatchObject({ action: { participant: { name: 'Alex' } } });
 		});
 	});
 

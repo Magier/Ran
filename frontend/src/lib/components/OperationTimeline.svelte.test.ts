@@ -58,6 +58,15 @@ function actionEntry(overrides: Partial<ActionGroup> = {}): ActionGroup {
 }
 
 describe('OperationTimeline action interactions', () => {
+	it('shows live join and leave rows', () => {
+		renderTimeline([
+			{ kind: 'viewer-joined', id: 'join', viewer: { viewerId: 'one', label: 'Alex' } },
+			{ kind: 'viewer-left', id: 'left', viewer: { viewerId: 'two', label: 'Anonymous' } }
+		]);
+		expect(screen.getByText('Alex is watching')).toBeInTheDocument();
+		expect(screen.getByText('Anonymous left')).toBeInTheDocument();
+	});
+
 	it('shows the latest output line for a pending action', () => {
 		const pending = actionEntry();
 		pending.action.status = 'pending';
@@ -201,23 +210,6 @@ describe('OperationTimeline action interactions', () => {
 
 		await fireEvent.click(screen.getByRole('button', { name: 'worker-a' }));
 		expect(onfocusentity).toHaveBeenCalledWith('node-a');
-	});
-});
-
-describe('participant join rows', () => {
-	it('shows the participant ID, kind, and join timestamp', () => {
-		const timestamp = new Date('2026-05-25T10:00:00Z');
-		renderTimeline([
-			{
-				kind: 'participant-joined',
-				id: 'participant/agent-1',
-				actionId: 'cmd-1',
-				participant: { id: 'agent-1', kind: 'agent' },
-				timestamp
-			}
-		]);
-		expect(screen.getByText('agent-1 (agent) joined the campaign')).toBeInTheDocument();
-		expect(screen.getByText(compactTimestamp(timestamp))).toBeInTheDocument();
 	});
 });
 

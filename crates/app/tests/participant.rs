@@ -34,17 +34,15 @@ fn request(
     client: &reqwest::Client,
     url: &str,
     body: Value,
-    participant: Option<(&str, &str)>,
+    participant: Option<&str>,
     session: Option<&str>,
 ) -> reqwest::RequestBuilder {
     let mut request = client
         .post(url)
         .header("accept", "application/json, text/event-stream")
         .json(&body);
-    if let Some((id, kind)) = participant {
-        request = request
-            .header("x-ran-participant-id", id)
-            .header("x-ran-participant-kind", kind);
+    if let Some(id) = participant {
+        request = request.header("x-ran-participant-id", id);
     }
     if let Some(session) = session {
         request = request.header("mcp-session-id", session);
@@ -52,11 +50,7 @@ fn request(
     request
 }
 
-async fn initialize(
-    client: &reqwest::Client,
-    url: &str,
-    participant: Option<(&str, &str)>,
-) -> String {
+async fn initialize(client: &reqwest::Client, url: &str, participant: Option<&str>) -> String {
     let response = request(
         client,
         url,
@@ -99,7 +93,7 @@ async fn rpc(
     client: &reqwest::Client,
     url: &str,
     session: &str,
-    labels: Option<(&str, &str)>,
+    labels: Option<&str>,
     id: u64,
     method: &str,
     params: Value,
@@ -133,6 +127,15 @@ async fn rpc(
 async fn mcp_sessions_accept_valid_or_missing_participant_headers_and_reject_invalid_headers() {
     let _ = rustls::crypto::ring::default_provider().install_default();
     let (state, campaign_events) = state();
+    let registry = api::ApiService::participant_store(&state);
+    let human_profile = registry
+        .create("Alice", ran_domain::ParticipantKind::Human)
+        .unwrap();
+    let agent_profile = registry
+        .create("Agent", ran_domain::ParticipantKind::Agent)
+        .unwrap();
+    let alice = human_profile.id.as_str();
+    let agent_id = agent_profile.id.as_str();
     let router = api::mcp::mcp_router(
         state,
         api::McpConfig {
@@ -147,8 +150,8 @@ async fn mcp_sessions_accept_valid_or_missing_participant_headers_and_reject_inv
     let agent = reqwest::Client::new();
     let unidentified = reqwest::Client::new();
     let (human_session, agent_session, unidentified_session) = tokio::join!(
-        initialize(&human, &url, Some(("alice", "human"))),
-        initialize(&agent, &url, Some(("agent-123", "agent"))),
+        initialize(&human, &url, Some(alice)),
+        initialize(&agent, &url, Some(agent_id)),
         initialize(&unidentified, &url, None),
     );
     assert_ne!(human_session, agent_session);
@@ -156,8 +159,8 @@ async fn mcp_sessions_accept_valid_or_missing_participant_headers_and_reject_inv
     assert_ne!(agent_session, unidentified_session);
 
     for (client, session, labels) in [
-        (&human, &human_session, Some(("alice", "human"))),
-        (&agent, &agent_session, Some(("agent-123", "agent"))),
+        (&human, &human_session, Some(alice)),
+        (&agent, &agent_session, Some(agent_id)),
         (&unidentified, &unidentified_session, None),
     ] {
         let tools = rpc(client, &url, session, labels, 2, "tools/list", json!({})).await;
@@ -189,23 +192,23 @@ async fn mcp_sessions_accept_valid_or_missing_participant_headers_and_reject_inv
             &human,
             &url,
             json!({}),
-            Some(("alice", "robot")),
+            Some("unknown"),
             Some(&human_session),
         ),
         request(
             &human,
             &url,
             json!({}),
-            Some(("has space", "human")),
+            Some("has space"),
             Some(&human_session),
         ),
-        request(&human, &url, json!({}), None, Some(&human_session))
-            .header("x-ran-participant-id", "alice"),
+        request(&human, &url, json!({}), Some(alice), Some(&human_session))
+            .header("x-ran-participant-id", alice),
         request(
             &agent,
             &url,
             json!({}),
-            Some(("agent-123", "agent")),
+            Some(agent_id),
             Some(&agent_session),
         )
         .header("x-ran-participant-kind", "agent"),
@@ -311,6 +314,29 @@ procedures:
     }));
     let human = reqwest::Client::new();
     let agent = reqwest::Client::new();
+    let register = |name: &'static str, kind: &'static str| {
+        let client = human.clone();
+        let base = base.clone();
+        async move {
+            let response = client
+                .post(format!("{base}/api/participants"))
+                .json(&json!({"name": name, "kind": kind}))
+                .send()
+                .await
+                .unwrap();
+            assert_eq!(response.status(), 201);
+            response.json::<Value>().await.unwrap()
+        }
+    };
+    let (alice, agent_profile, planner) = tokio::join!(
+        register(" Alice ", "human"),
+        register("Agent", "agent"),
+        register("Planner", "agent")
+    );
+    assert_eq!(alice["name"], "Alice");
+    let alice_id = alice["id"].as_str().unwrap();
+    let agent_id = agent_profile["id"].as_str().unwrap();
+    let planner_id = planner["id"].as_str().unwrap();
     assert_eq!(
         human
             .get(format!("{base}/api/participant"))
@@ -321,14 +347,14 @@ procedures:
         404,
     );
     let mcp_url = format!("{base}/mcp");
-    let session = initialize(&agent, &mcp_url, Some(("agent-123", "agent"))).await;
+    let session = initialize(&agent, &mcp_url, Some(agent_id)).await;
     let action = json!({"action_id": "participant-echo", "target_id": target_id});
     let rest_request = request(
         &human,
         &format!("{base}/api/action/execute"),
         json!({"actionId": "participant-echo", "targetId": target_id,
             "participant": {"id": "spoofed", "kind": "agent"}}),
-        Some(("alice", "human")),
+        Some(alice_id),
         None,
     );
     let (rest, mcp) = tokio::join!(
@@ -337,7 +363,7 @@ procedures:
             &agent,
             &mcp_url,
             &session,
-            Some(("agent-123", "agent")),
+            Some(agent_id),
             2,
             "tools/call",
             json!({"name": "execute_action", "arguments": action}),
@@ -348,8 +374,8 @@ procedures:
     let rest: Value = rest.json().await.unwrap();
     let mcp = tool_value(mcp);
     let human_id = rest["cmdId"].as_str().unwrap();
-    let agent_id = mcp["cmd_id"].as_str().unwrap();
-    assert_ne!(human_id, agent_id);
+    let agent_cmd_id = mcp["cmd_id"].as_str().unwrap();
+    assert_ne!(human_id, agent_cmd_id);
 
     // The same MCP session must not retain labels omitted on a later request.
     let anonymous = tool_value(
@@ -369,15 +395,15 @@ procedures:
     );
     let anonymous_id = anonymous["cmd_id"].as_str().unwrap();
     assert_ne!(anonymous_id, human_id);
-    assert_ne!(anonymous_id, agent_id);
+    assert_ne!(anonymous_id, agent_cmd_id);
     let expected = [
-        (human_id, json!({"id": "alice", "kind": "human"})),
-        (agent_id, json!({"id": "agent-123", "kind": "agent"})),
+        (human_id, alice.clone()),
+        (agent_cmd_id, agent_profile.clone()),
         (anonymous_id, Value::Null),
     ];
     for (index, (id, participant)) in expected.iter().enumerate() {
         let completed = tool_value(rpc(
-            &agent, &mcp_url, &session, Some(("observer", "agent")),
+            &agent, &mcp_url, &session, Some(agent_id),
             10 + index as u64, "tools/call",
             json!({"name": "wait_for_result", "arguments": {"cmd_id": id, "timeout_seconds": 5}}),
         ).await);
@@ -406,7 +432,7 @@ procedures:
         &human,
         &format!("{base}/api/action/execute"),
         json!({"actionId": "missing-action", "targetId": target_id}),
-        Some(("alice", "human")),
+        Some(alice_id),
         None,
     )
     .send()
@@ -431,8 +457,7 @@ procedures:
 
     while campaign_events.try_recv().is_ok() {}
     let plan = human.post(format!("{base}/api/plans"))
-        .header("x-ran-participant-id", "planner-agent")
-        .header("x-ran-participant-kind", "agent")
+        .header("x-ran-participant-id", planner_id)
         .body(format!(
             "id: participant-plan\nname: Participant plan\nversion: '1'\nsteps:\n  - id: echo\n    action: participant-echo\n    target:\n      id: {}\n",
             target_id,
@@ -462,10 +487,7 @@ procedures:
         .json()
         .await
         .unwrap();
-    assert_eq!(
-        plan_record["participant"],
-        json!({"id": "planner-agent", "kind": "agent"})
-    );
+    assert_eq!(plan_record["participant"], planner);
 
     let rest_flow: Value = human
         .get(format!("{base}/api/flow"))
@@ -499,4 +521,28 @@ procedures:
             assert_eq!(&step["participant"], participant, "{step}");
         }
     }
+    let before: Value = human
+        .get(format!("{base}/api/participants"))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(before.as_array().unwrap().len(), 3);
+    let reset = human
+        .post(format!("{base}/api/campaign/reset"))
+        .send()
+        .await
+        .unwrap();
+    assert!(reset.status().is_success(), "{reset:?}");
+    let after: Value = human
+        .get(format!("{base}/api/participants"))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(before, after);
 }

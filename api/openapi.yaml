@@ -8,6 +8,50 @@ servers:
     description: Development server
 
 paths:
+  /api/participants:
+    get:
+      operationId: listParticipants
+      summary: List registered attribution profiles
+      description: Profiles label callers and are not authentication. Send only X-Ran-Participant-Id on subsequent REST and MCP requests. Unknown or repeated IDs and the obsolete X-Ran-Participant-Kind header return 400. Requests without an ID remain unidentified.
+      responses:
+        '200':
+          description: Profiles
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Participant'
+    post:
+      operationId: createParticipant
+      summary: Register an immutable attribution profile
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name, kind]
+              additionalProperties: false
+              properties:
+                name:
+                  type: string
+                  minLength: 1
+                  maxLength: 80
+                kind:
+                  type: string
+                  enum: [human, agent]
+      responses:
+        '201':
+          description: Registered profile
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Participant'
+        '400':
+          description: Invalid profile name
+        '500':
+          description: Persistence failure; the profile was not registered
   /events:
     get:
       summary: Stream live campaign events
@@ -15,6 +59,19 @@ paths:
         Opens a Server-Sent Events stream. Each named SSE message contains a
         JSON SseEvent envelope whose type matches the SSE event name.
       operationId: streamEvents
+      parameters:
+        - in: query
+          name: participant
+          description: Registered profile ID for viewer presence. Unknown IDs return 400. Takes precedence over viewer.
+          schema:
+            type: string
+        - in: query
+          name: viewer
+          description: Stable opaque anonymous reconnection token. Generated per connection when omitted.
+          schema:
+            type: string
+            minLength: 1
+            maxLength: 128
       responses:
         '200':
           description: Live Server-Sent Events stream
@@ -703,6 +760,9 @@ components:
         A message sent on the /events Server-Sent Events stream. The SSE event
         name is always identical to the envelope's type field.
       oneOf:
+        - $ref: '#/components/schemas/ViewersSseEvent'
+        - $ref: '#/components/schemas/ViewerJoinedSseEvent'
+        - $ref: '#/components/schemas/ViewerLeftSseEvent'
         - $ref: '#/components/schemas/ArmoryLoadedSseEvent'
         - $ref: '#/components/schemas/FactsChangedSseEvent'
         - $ref: '#/components/schemas/EntityMergedSseEvent'
@@ -720,6 +780,65 @@ components:
         - $ref: '#/components/schemas/PingSseEvent'
         - $ref: '#/components/schemas/ErrorMessageSseEvent'
         - $ref: '#/components/schemas/AlertSseEvent'
+    ViewersSseEvent:
+      type: object
+      required: [type, data]
+      properties:
+        type:
+          type: string
+          enum: [viewers]
+        data:
+          $ref: '#/components/schemas/ViewersSseData'
+    ViewersSseData:
+      type: object
+      required: [viewers]
+      properties:
+        viewers:
+          type: array
+          items:
+            $ref: '#/components/schemas/Viewer'
+    ViewerJoinedSseEvent:
+      type: object
+      required: [type, data]
+      properties:
+        type:
+          type: string
+          enum: [viewer-joined]
+        data:
+          $ref: '#/components/schemas/ViewerJoinedSseData'
+    ViewerJoinedSseData:
+      type: object
+      required: [viewerId, label]
+      properties:
+        viewerId:
+          type: string
+        label:
+          type: string
+    ViewerLeftSseEvent:
+      type: object
+      required: [type, data]
+      properties:
+        type:
+          type: string
+          enum: [viewer-left]
+        data:
+          $ref: '#/components/schemas/ViewerLeftSseData'
+    ViewerLeftSseData:
+      type: object
+      required: [viewerId, label]
+      properties:
+        viewerId:
+          type: string
+        label:
+          type: string
+    Viewer:
+      type: object
+      required: [viewerId, label]
+      properties:
+        viewerId:
+          type: string
+        label:
+          type: string
     ArmoryLoadedSseEvent:
       type: object
       required: [type, data]
@@ -844,6 +963,9 @@ components:
       type: object
       required: [id, kind]
       properties:
+        name:
+          type: string
+          description: Registered display name, absent in older execution records.
         id:
           type: string
         kind:

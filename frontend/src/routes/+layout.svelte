@@ -15,6 +15,7 @@
 	import { setCampaignState } from '#lib/components/CampaignState.svelte.js';
 	import AppMenu from '#lib/components/app_menu.svelte';
 	import BackendConnectionStatus from '#lib/components/BackendConnectionStatus.svelte';
+	import ViewerStatus from '#lib/components/ViewerStatus.svelte';
 	import { timeline } from '#lib/stores/timelineStore.svelte.js';
 	let { children } = $props();
 
@@ -159,6 +160,7 @@
 </main>
 
 <BackendConnectionStatus />
+<ViewerStatus />
 
 <style>
 	.btn.selected {

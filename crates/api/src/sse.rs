@@ -55,13 +55,23 @@ pub fn publish_sse_event<P: SsePayload>(payload: P) {
     });
 }
 
-pub(crate) async fn events_handler(armory: Vec<armory::Ttp>) -> impl axum::response::IntoResponse {
+pub(crate) async fn events_handler(
+    armory: Vec<armory::Ttp>,
+    presence: crate::viewers::ViewerPresence,
+    key: String,
+    label: Option<String>,
+) -> impl axum::response::IntoResponse {
     let initial_payload = serialize_sse_event(&crate::ArmoryLoadedSseData(armory))
         .expect("armory-loaded SSE payload must serialize");
 
     let mut rx = sse_event_bus().subscribe();
+    let (connection, viewers, mut viewer_events) = presence.connect(key, label);
+    let snapshot = serde_json::json!({"type":"viewers", "data":{"viewers":viewers}}).to_string();
 
     let event_stream = stream! {
+        let connection = connection;
+        yield Ok::<Event, Infallible>(Event::default().event("viewers").data(snapshot));
+        connection.announce();
         // Keep compatibility with frontend listener registration and message parser.
         yield Ok::<Event, Infallible>(
             Event::default().event("armory-loaded").data(initial_payload),
@@ -69,6 +79,13 @@ pub(crate) async fn events_handler(armory: Vec<armory::Ttp>) -> impl axum::respo
 
         loop {
             tokio::select! {
+                received = viewer_events.recv() => {
+                    match received {
+                        Ok(msg) => yield Ok::<Event, Infallible>(Event::default().event(msg.event).data(msg.data)),
+                        Err(broadcast::error::RecvError::Lagged(_)) => continue,
+                        Err(broadcast::error::RecvError::Closed) => break,
+                    }
+                }
                 received = rx.recv() => {
                     match received {
                         Ok(msg) => {

@@ -4,68 +4,104 @@ Ran exposes its campaign state and invocation surface via a REST API and a Model
 Context Protocol (MCP) server. This lets agents drive emulation sessions
 programmatically without the web UI.
 
-## Participant attribution
+## Participant profiles and attribution
 
-Participant labels distinguish human operators from agents. They are **caller-supplied
-attribution, not authentication**. Ran does not verify ownership of an ID. Anyone
-who can reach the service can reuse another participant's label. Keep the service
-inside a trusted local environment or behind your own access controls. Labels do
-not grant or restrict permissions.
+Ran keeps a server-side list of participant profiles. Each profile has an opaque
+ID, a display name, and a kind (`human` or `agent`). The ID does not encode the
+kind. Profiles are **not authenticated**. Anyone who can reach Ran can list or
+create profiles and claim an existing profile ID. Profile selection does not
+grant or restrict permissions. Keep the service inside a trusted local
+environment or behind your own access controls.
 
-REST and MCP HTTP clients may send both headers on every request:
+### Create and select a profile
+
+In the web UI, use the Ran menu to create or select a participant profile. The
+browser remembers the selected ID in local storage. Profiles belong to this Ran
+server, not to a browser. Another browser can select the same profile. Clearing
+browser storage clears the selection, not the server profile. When storage is
+blocked, the selection lasts only for the page lifetime. With no selection,
+requests remain unidentified and existing single-operator use still works.
+
+REST and MCP clients can create a profile through REST:
+
+```sh
+curl -X POST http://localhost:8080/api/participants \
+  -H 'Content-Type: application/json' \
+  -d '{"name":"Claude Code","kind":"agent"}'
+```
+
+Save the returned profile ID in your client's local configuration. Use
+`GET /api/participants` to list profiles. Names are trimmed, must contain 1 to 80
+characters, and cannot contain control characters. Names need not be unique;
+IDs distinguish participants. This version has no editing or deletion of profiles.
+
+Send only the ID on each attributed request:
 
 ```sh
 curl http://localhost:8080/api/campaign-state \
-  -H 'X-Ran-Participant-Id: analyst-alice' \
-  -H 'X-Ran-Participant-Kind: human'
+  -H 'X-Ran-Participant-Id: <profile-id>'
 ```
 
-Use `agent` for an agent. IDs are case-sensitive, 1 to 128 ASCII letters,
-digits, or `._:@-`. Supply both headers or neither. Invalid, incomplete,
-or repeated headers return HTTP 400 before dispatch. Without headers the
-request is unidentified; legacy single-operator requests still work.
-Choose a stable ID and reuse it across interfaces when representing the same
-participant. This is a label, so do not put secrets in it.
+There is no participant-name header. The previous caller-supplied kind header is
+rejected with HTTP 400; kind and name come from the server profile. Configure MCP
+transports to send `X-Ran-Participant-Id` to `/mcp` on **every request**, including
+calls after initialization. MCP session IDs remain transport identifiers, not
+participant IDs. Missing participant headers mean unidentified, even on a
+previously attributed session. Unknown profile IDs are rejected before dispatch.
 
-Configure MCP transports to send these same HTTP headers to `/mcp` on **every
-request**, including calls after initialization. MCP session IDs remain transport
-identifiers, not participant IDs. Reconnecting with the same headers preserves
-the label; omitting headers on an existing session is unidentified, not a remembered label.
-No registration or session-wide identity mutation is required.
+Profiles are saved in a JSON sidecar beside the server config: `ran.yaml` uses
+`ran.participants.json`, and a custom config path uses the same basename with
+`.participants.json`. The server must be able to write there. Keep this file
+across restarts to preserve profile IDs. A malformed file stops startup instead
+of silently discarding profiles. Campaign reset does not delete profiles.
+This is a single-process local store, not a distributed team server.
 
-The web UI generates a `human-<UUID>` label, displays it in the Ran menu, and
-sends it on REST requests. It stores the ID in browser local storage, shared by tabs on the same origin and
-browser profile. Different profiles or origins get different IDs. Clearing
-storage changes the ID on the next page load. When storage is blocked the label
-lasts only for the page lifetime. This identifies a browser profile, not a
-verified person. The browser's read-only EventSource connection does not send
-participant headers; no presence or connected-participant roster is tracked.
+### Campaign history
 
-Kubernetes `auth_identity_id` / `authIdentityId` still selects credentials used
-by an action. It is independent of the participant label and is not inferred
-from it. Authorization headers are not interpreted as participant identity.
+The resolved profile is copied onto each action at dispatch. Names and kind are
+stored in execution records, including preparation failures. Actions started by
+a submitted or loaded plan inherit its initiating profile. Startup plans and CLI
+actions without a participant remain unidentified. REST execution records and
+attack flow, MCP action history and results, and existing action SSE events expose
+the optional `participant` object (`id`, `kind`, and `name` for named profiles).
+Historical records without a name still render their stored ID. Profiles are not
+looked up to rewrite past execution history.
 
-Participant labels travel with dispatched actions and are retained in execution
-records, including preparation failures. Actions started by a submitted or loaded
-plan inherit the participant label from the request that started the plan;
-startup plans and CLI actions without a participant remain unidentified. REST
-execution records and attack flow, MCP action history and results, and existing action SSE events expose the optional
-`participant` object (`id`, `kind`). Old records and requests without headers have
-no participant label. There is no public identity-inspection endpoint or tool.
+Action drawers show an "Initiated by" field after Completed for every action
+that carries a participant, from the first action on and regardless of how many
+participants have acted. It shows the recorded display name and a human/agent
+icon; the full ID remains inspectable. Duplicate names do not merge participants.
+Unidentified actions show no participant field.
 
-The operation timeline stays unchanged while only one identified participant has
-acted. Once two distinct participant IDs have initiated actions, it shows a join
-entry at each participant's first action and an "Initiated by" field in action
-drawers, including earlier actions. Unidentified actions do not count as another
-participant. In a multi-participant campaign their drawers show "Unknown
-participant". Reusing the same ID does not create another participant, even if
-the kind changes. Attribution stays visible for the rest of that campaign.
+The operation timeline also shows who is watching. A browser connecting to the
+event stream counts as a viewer, identified by its selected profile or as
+"Anonymous N" when none is selected. The timeline shows a quiet join row when
+another viewer appears and a leave row after that viewer disconnects for more
+than ten seconds. The count of other watchers sits as an eye icon with a number
+in a small status button in the bottom-right corner of the app; hovering shows
+the watcher names and clicking opens the list. Your own presence is never
+counted or listed: when nobody else is watching, there is no watcher indicator
+at all. Viewer rows are live-only: they are rebuilt from the current viewer
+list on reload and are not part of recorded campaign history. Tabs that selected the same profile share one
+viewer entry; anonymous tabs count separately, one per tab. Campaign reset does
+not disconnect viewers or remove them. Viewer tracking follows the shared event
+connection, so it stays current while navigating between pages.
 
-"Joined" means first action, not connection or presence. Read requests do not
-count. Startup knowledge and cleanup do not create join entries. Join entries
-are derived from action history, not a separate participant registry, and are
-rebuilt on reload. Reset clears this history along with the campaign. There
-are no leave events or online-status indicators.
+The browser event stream identifies its viewer with query parameters
+(`?participant=<id>` when a profile is selected, plus a per-tab `viewer` token)
+because EventSource cannot send headers. The token is a random per-tab value in
+session storage used only to recognize the same tab after a quick reconnect; it
+is not an identity and not stored on the server between connections. Selecting
+or changing a profile reconnects the event stream so presence switches to the
+new identity. REST and MCP clients that never open the event stream remain
+invisible; this is cooperating-client visibility, not a guarantee against
+hidden observers.
+
+Kubernetes `auth_identity_id` / `authIdentityId` still selects credentials used by
+an action. It is independent of the selected participant profile. Authorization
+headers are not interpreted as participant identities. Credentials, authenticated
+profiles, and permissions are deferred; do not treat a saved profile config as a
+login credential.
 
 MCP clients query campaign state and poll `wait_for_result`; there are no new
 participant or campaign-change notifications. Existing action events carry
@@ -75,32 +111,24 @@ Task claims, conflict resolution, and duplicate suppression are not implemented.
 
 ### Try shared attribution locally
 
-1. Open Ran's UI and execute one available benign action. The timeline should
-   show no participant-join entries or participant fields in action drawers yet.
-2. From an MCP client, configure a different ID with kind `agent`, or send a
-   REST action request with both headers. Choose an action and target from the
-   current campaign, not an arbitrary command:
-
-   ```sh
-   curl -X POST http://localhost:8080/api/action/execute \
-     -H 'Content-Type: application/json' \
-     -H 'X-Ran-Participant-Id: agent-test' \
-     -H 'X-Ran-Participant-Kind: agent' \
-     -d '{"actionId":"<available-ttp-id>","targetId":"<known-entity-id>"}'
-   ```
-
-3. The connected UI should now show join entries for both IDs. Open each action
-   drawer to see its initiator. There should be no repeated participant badges
-   on action rows. Reload and check that the join entries remain without
-   duplication. A third action from the same ID should not add another join.
-4. Inspect `/api/execution-records` to verify the stored `participant` values.
-   From MCP, inspect `get_attack_flow` or `wait_for_result` for the action's
-   command ID. A read request alone should never add a join entry.
+1. Create and select a human profile in the UI, then execute a benign action
+   suitable for your lab. The drawer should show "Initiated by" immediately.
+2. Open a second browser profile, select or create a different participant. Each
+   client should show a join row only for the other viewer, and its "N watching"
+   line should count one. Alone, the first client shows no viewer rows at all.
+   Acting is not required to appear.
+3. Reload. Viewer rows and the count should rebuild without duplicates. Two
+   profiles with the same name still count separately.
+4. Inspect `/api/execution-records` for each action's saved name, ID, and kind.
+   From MCP, use `get_attack_flow` or `wait_for_result` with the command ID.
+5. Restart the server and check that the profile list and IDs persist. Only reset
+   a disposable campaign: reset affects all clients and clears campaign history,
+   but the profile list should remain.
 
 All existing shared mutations remain accessible to callers who can reach Ran.
-In particular, **campaign reset can interrupt other clients' work**. Participant
-labels do not make reset safe or authorized. This is not a production
-multi-user security boundary.
+In particular, **campaign reset can interrupt other clients' work**. Profiles do
+not make reset safe or authorized. This is not a production multi-user security
+boundary.
 
 ## REST API
 

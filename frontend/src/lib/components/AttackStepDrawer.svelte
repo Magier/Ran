@@ -5,11 +5,10 @@
 
 	interface Props {
 		step: AttackStep | null;
-		hasMultipleParticipants?: boolean;
 		onclose: () => void;
 	}
 
-	let { step, onclose, hasMultipleParticipants }: Props = $props();
+	let { step, onclose }: Props = $props();
 
 	const animDrawer =
 		'transition transition-discrete opacity-0 translate-x-full starting:data-[state=open]:opacity-0 starting:data-[state=open]:translate-x-full data-[state=open]:opacity-100 data-[state=open]:translate-x-0';
@@ -32,7 +31,7 @@
 				class="bg-surface-100-900 h-screen w-full max-w-xl min-w-0 space-y-4 overflow-x-hidden overflow-y-auto p-4 shadow-xl {animDrawer}"
 			>
 				{#if step}
-					<AttackStepDetails {step} {hasMultipleParticipants} />
+					<AttackStepDetails {step} />
 				{/if}
 			</Dialog.Content>
 		</Dialog.Positioner>

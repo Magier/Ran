@@ -33,3 +33,5 @@ kubetier.full.json
 /ixi-config.yaml
 # tuned scoring profile sidecar (written by the scoring tuner UI)
 ran.scoring.yaml
+# Local participant profiles (written by the Ran server)
+*.participants.json

@@ -146,6 +146,7 @@ dependencies = [
  "tower-http",
  "tracing",
  "utility-ai",
+ "uuid",
 ]
 
 [[package]]

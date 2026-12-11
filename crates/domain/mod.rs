@@ -43,4 +43,6 @@ pub enum ParticipantKind {
 pub struct Participant {
     pub id: String,
     pub kind: ParticipantKind,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
 }

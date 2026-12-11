@@ -152,6 +152,8 @@ The MCP tools let an agent inspect the knowledge graph and campaign state, find 
 
 The connected agent controls its own planning loop. MCP access includes real action execution against the configured targets, so only connect trusted clients and keep campaigns within your authorized scope.
 
+For shared attribution, create a server-managed participant profile in the UI or REST API, then configure the MCP client with its profile ID. Profiles are not authentication. See [participant setup and limitations](./docs/book/src/agents/api-mcp.md#participant-profiles-and-attribution).
+
 ### Atomic testing (single TTP)
 
 Run a single TTP directly from the command line without the UI:

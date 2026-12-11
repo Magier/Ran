@@ -4,6 +4,27 @@
  */
 
 export interface paths {
+	'/api/participants': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/**
+		 * List registered attribution profiles
+		 * @description Profiles label callers and are not authentication. Send only X-Ran-Participant-Id on subsequent REST and MCP requests. Unknown or repeated IDs and the obsolete X-Ran-Participant-Kind header return 400. Requests without an ID remain unidentified.
+		 */
+		get: operations['listParticipants'];
+		put?: never;
+		/** Register an immutable attribution profile */
+		post: operations['createParticipant'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
 	'/events': {
 		parameters: {
 			query?: never;
@@ -523,6 +544,9 @@ export interface components {
 	schemas: {
 		/** @description A message sent on the /events Server-Sent Events stream. The SSE event name is always identical to the envelope's type field. */
 		SseEvent:
+			| components['schemas']['ViewersSseEvent']
+			| components['schemas']['ViewerJoinedSseEvent']
+			| components['schemas']['ViewerLeftSseEvent']
 			| components['schemas']['ArmoryLoadedSseEvent']
 			| components['schemas']['FactsChangedSseEvent']
 			| components['schemas']['EntityMergedSseEvent']
@@ -540,6 +564,36 @@ export interface components {
 			| components['schemas']['PingSseEvent']
 			| components['schemas']['ErrorMessageSseEvent']
 			| components['schemas']['AlertSseEvent'];
+		ViewersSseEvent: {
+			/** @enum {string} */
+			type: 'viewers';
+			data: components['schemas']['ViewersSseData'];
+		};
+		ViewersSseData: {
+			viewers: components['schemas']['Viewer'][];
+		};
+		ViewerJoinedSseEvent: {
+			/** @enum {string} */
+			type: 'viewer-joined';
+			data: components['schemas']['ViewerJoinedSseData'];
+		};
+		ViewerJoinedSseData: {
+			viewerId: string;
+			label: string;
+		};
+		ViewerLeftSseEvent: {
+			/** @enum {string} */
+			type: 'viewer-left';
+			data: components['schemas']['ViewerLeftSseData'];
+		};
+		ViewerLeftSseData: {
+			viewerId: string;
+			label: string;
+		};
+		Viewer: {
+			viewerId: string;
+			label: string;
+		};
 		ArmoryLoadedSseEvent: {
 			/** @enum {string} */
 			type: 'armory-loaded';
@@ -593,6 +647,8 @@ export interface components {
 			data: components['schemas']['TtpDispatchedSseData'];
 		};
 		Participant: {
+			/** @description Registered display name, absent in older execution records. */
+			name?: string;
 			id: string;
 			/** @enum {string} */
 			kind: 'human' | 'agent';
@@ -1599,9 +1655,76 @@ export interface components {
 }
 export type $defs = Record<string, never>;
 export interface operations {
-	streamEvents: {
+	listParticipants: {
 		parameters: {
 			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			/** @description Profiles */
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['Participant'][];
+				};
+			};
+		};
+	};
+	createParticipant: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': {
+					name: string;
+					/** @enum {string} */
+					kind: 'human' | 'agent';
+				};
+			};
+		};
+		responses: {
+			/** @description Registered profile */
+			201: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['Participant'];
+				};
+			};
+			/** @description Invalid profile name */
+			400: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content?: never;
+			};
+			/** @description Persistence failure; the profile was not registered */
+			500: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content?: never;
+			};
+		};
+	};
+	streamEvents: {
+		parameters: {
+			query?: {
+				/** @description Registered profile ID for viewer presence. Unknown IDs return 400. Takes precedence over viewer. */
+				participant?: string;
+				/** @description Stable opaque anonymous reconnection token. Generated per connection when omitted. */
+				viewer?: string;
+			};
 			header?: never;
 			path?: never;
 			cookie?: never;

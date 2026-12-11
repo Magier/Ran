@@ -16,7 +16,7 @@
 	import { getCampaignState } from '#lib/components/CampaignState.svelte.js';
 	import { ExecuteAction, getRanAPI } from '#lib/ran_api.js';
 	import { browser } from '$app/env';
-	import { getBrowserParticipant } from '#lib/participant.js';
+	import { getBrowserParticipant, initializeParticipants } from '#lib/participant.js';
 	import { WORKLOAD_KINDS } from './components/workload_compounds';
 
 	const campaignState = getCampaignState();
@@ -389,6 +389,8 @@
 		const targetName = campaignState.getEntityById(targetId)?.name ?? targetId;
 		const dispatchedAt = new Date();
 		try {
+			await initializeParticipants();
+			const participant = getBrowserParticipant();
 			const result = await ExecuteAction({
 				actionId: ttp.id,
 				targetId,
@@ -406,7 +408,7 @@
 				targetName,
 				status: 'pending',
 				timestamp: dispatchedAt,
-				participant: getBrowserParticipant()
+				participant
 			});
 		} catch (err) {
 			handleError(err);
@@ -762,6 +764,8 @@
 		const dispatchedAt = new Date();
 
 		try {
+			await initializeParticipants();
+			const participant = getBrowserParticipant();
 			const result = await ExecuteAction({
 				actionId: ttpId,
 				execSystemId,
@@ -787,7 +791,7 @@
 					: undefined,
 				status: 'pending',
 				timestamp: dispatchedAt,
-				participant: getBrowserParticipant()
+				participant
 			});
 		} catch (err) {
 			handleError(err);
