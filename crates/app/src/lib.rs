@@ -51,6 +51,7 @@ fn namespace_ui_config(filter: &NamespaceFilter) -> NamespaceUiConfig {
 pub struct AppState {
     participants: api::participant::Participants,
     viewers: api::viewers::ViewerPresence,
+    sse_events: api::SseEventBus,
     /// Live Kubernetes client for the active kubeconfig context. `None` when
     /// startup could not authenticate (e.g. the current context uses an
     /// exec-auth plugin that failed to produce credentials). Cluster-facing
@@ -120,6 +121,7 @@ impl AppState {
         Self {
             participants: Default::default(),
             viewers: Default::default(),
+            sse_events: Default::default(),
             campaign_operations: Arc::new(tokio::sync::RwLock::new(())),
             k8s,
             campaign,
@@ -381,6 +383,10 @@ pub struct PlanSummary {
 
 #[async_trait::async_trait]
 impl ApiService for AppState {
+    fn sse_events(&self) -> &api::SseEventBus {
+        &self.sse_events
+    }
+
     fn viewer_presence(&self) -> api::viewers::ViewerPresence {
         self.viewers.clone()
     }
@@ -640,7 +646,7 @@ impl ApiService for AppState {
             self.record_decision(dp);
         }
 
-        publish_ttp_dispatched(&exec);
+        publish_ttp_dispatched(&self.sse_events, &exec);
 
         permit.send(exec.clone()).map_err(|message| {
             error!("failed to enqueue exec_ttp command: {}", message);
@@ -2083,7 +2089,7 @@ pub async fn start(cfg: ServerConfig) -> Result<()> {
         campaign_events.clone(),
         external_parser,
     );
-    tokio::spawn(bridge_campaign_events_to_sse(campaign_events.subscribe()));
+    let sse_campaign_rx = campaign_events.subscribe();
 
     // Base profile from ran.yaml; if a tuned sidecar exists, it overrides it.
     let scoring_base = cfg.scoring.to_profile();
@@ -2111,6 +2117,10 @@ pub async fn start(cfg: ServerConfig) -> Result<()> {
         kubetier_catalog,
     )
     .with_participants(participants);
+    tokio::spawn(bridge_campaign_events_to_sse(
+        sse_campaign_rx,
+        state.sse_events.clone(),
+    ));
 
     let campaign_entity_count = state
         .campaign
@@ -2618,8 +2628,6 @@ pub async fn trigger(cfg: TriggerConfig) -> Result<()> {
         exec
     };
 
-    publish_ttp_dispatched(&exec);
-
     let cmd_id = exec.id.clone();
     let grounded_command = exec.procedure.command.clone();
     let timeout_seconds = exec.execution_timeout_seconds.max(1);
@@ -2814,10 +2822,10 @@ mod initial_access_target_tests {
 /// Publish a `ttp-dispatched` SSE event the moment an action is enqueued, so the
 /// UI can show it as in-progress before the completing `ttp-executed` arrives.
 /// Field names mirror the `ttp-executed` payload so the frontend handlers stay
-/// symmetric. Emitted from every dispatch path that registers an open step.
-fn publish_ttp_dispatched(exec: &c2::ExecTtp) {
+/// symmetric.
+fn publish_ttp_dispatched(bus: &api::SseEventBus, exec: &c2::ExecTtp) {
     let differs = !exec.exec_system_id.is_empty() && exec.exec_system_id != exec.target_id;
-    api::publish_sse_event(api::TtpDispatchedSseData {
+    bus.publish(api::TtpDispatchedSseData {
         participant: exec.participant.clone(),
         is_cleanup: exec.is_cleanup,
         id: exec.id.clone(),
@@ -2834,7 +2842,10 @@ fn publish_ttp_dispatched(exec: &c2::ExecTtp) {
     });
 }
 
-async fn bridge_campaign_events_to_sse(mut campaign_rx: broadcast::Receiver<CampaignEvent>) {
+async fn bridge_campaign_events_to_sse(
+    mut campaign_rx: broadcast::Receiver<CampaignEvent>,
+    bus: api::SseEventBus,
+) {
     loop {
         match campaign_rx.recv().await {
             Ok(CampaignEvent::TtpOutput {
@@ -2845,7 +2856,7 @@ async fn bridge_campaign_events_to_sse(mut campaign_rx: broadcast::Receiver<Camp
                 stdout_bytes,
                 stderr_bytes,
             }) => {
-                api::publish_sse_event(api::TtpOutputSseData {
+                bus.publish(api::TtpOutputSseData {
                     cmd_id,
                     sequence: sequence as i64,
                     stdout,
@@ -2886,21 +2897,21 @@ async fn bridge_campaign_events_to_sse(mut campaign_rx: broadcast::Receiver<Camp
                     started_at_ms,
                     is_cleanup,
                 );
-                api::publish_sse_event(payload);
+                bus.publish(payload);
             }
             Ok(CampaignEvent::FactsChanged {
                 cmd_id,
                 new_entities,
                 new_relations,
             }) => {
-                api::publish_sse_event(api::FactsChangedSseData {
+                bus.publish(api::FactsChangedSseData {
                     cmd_id,
                     new_entities,
                     new_relations,
                 });
             }
             Ok(CampaignEvent::EntityMerged { from, into, kind }) => {
-                api::publish_sse_event(entity_merged_sse_event(&from, &into, &kind));
+                bus.publish(entity_merged_sse_event(&from, &into, &kind));
             }
             Ok(CampaignEvent::SessionStateChanged {
                 backend_id,
@@ -2912,7 +2923,7 @@ async fn bridge_campaign_events_to_sse(mut campaign_rx: broadcast::Receiver<Camp
                     campaign::runtime::SessionLifecycle::Lost => "lost",
                     campaign::runtime::SessionLifecycle::Reestablished => "reestablished",
                 };
-                api::publish_sse_event(api::SessionChangedSseData {
+                bus.publish(api::SessionChangedSseData {
                     backend_id,
                     entity_id,
                     entity_name,
@@ -2920,19 +2931,19 @@ async fn bridge_campaign_events_to_sse(mut campaign_rx: broadcast::Receiver<Camp
                 });
             }
             Ok(CampaignEvent::ParseAudited { audits, .. }) => {
-                api::publish_sse_event(api::ParseAuditedSseData {
+                bus.publish(api::ParseAuditedSseData {
                     audits: audits.into_iter().map(Into::into).collect(),
                 });
             }
             Ok(CampaignEvent::Reset) => {
-                api::publish_sse_event(api::ResetCampaignSseData {});
+                bus.publish(api::ResetCampaignSseData {});
             }
             Ok(CampaignEvent::PlanStepDispatched {
                 plan_id,
                 step_id,
                 exec_count,
             }) => {
-                api::publish_sse_event(api::PlanStepDispatchedSseData {
+                bus.publish(api::PlanStepDispatchedSseData {
                     plan_id,
                     step_id,
                     exec_count: exec_count as i64,
@@ -2943,7 +2954,7 @@ async fn bridge_campaign_events_to_sse(mut campaign_rx: broadcast::Receiver<Camp
                 step_id,
                 success,
             }) => {
-                api::publish_sse_event(api::PlanStepCompletedSseData {
+                bus.publish(api::PlanStepCompletedSseData {
                     plan_id,
                     step_id,
                     success,
@@ -2954,7 +2965,7 @@ async fn bridge_campaign_events_to_sse(mut campaign_rx: broadcast::Receiver<Camp
                 step_id,
                 reason,
             }) => {
-                api::publish_sse_event(api::PlanStepSkippedSseData {
+                bus.publish(api::PlanStepSkippedSseData {
                     plan_id,
                     step_id,
                     reason,
@@ -2965,14 +2976,14 @@ async fn bridge_campaign_events_to_sse(mut campaign_rx: broadcast::Receiver<Camp
                 step_id,
                 reason,
             }) => {
-                api::publish_sse_event(api::PlanStepFailedSseData {
+                bus.publish(api::PlanStepFailedSseData {
                     plan_id,
                     step_id,
                     reason,
                 });
             }
             Ok(CampaignEvent::PlanComplete { plan_id }) => {
-                api::publish_sse_event(api::PlanCompleteSseData { plan_id });
+                bus.publish(api::PlanCompleteSseData { plan_id });
             }
             Err(broadcast::error::RecvError::Lagged(skipped)) => {
                 error!(
@@ -3076,6 +3087,76 @@ mod campaign_sse_tests {
         assert_eq!(event["data"]["participant"]["id"], "agent-123");
         assert_eq!(event["data"]["startedAtMs"], 1234);
         assert_eq!(event["data"]["isCleanup"], false);
+    }
+
+    #[tokio::test]
+    async fn bridged_campaign_events_reach_the_events_stream() {
+        let _ = rustls::crypto::ring::default_provider().install_default();
+        let initial = campaign::InitialKnowledge::default();
+        let campaign = Arc::new(RwLock::new(Campaign::bootstrap_with_knowledge(
+            "Test",
+            initial.clone(),
+        )));
+        let (c2, _events_rx, manager) = C2Manager::new(32, None, std::collections::HashMap::new());
+        let manager = tokio::spawn(manager.run());
+        let events = CampaignEventBus::new(32);
+        let state = AppState::new(
+            None,
+            campaign,
+            c2,
+            armory::Armory::from_ttps(Vec::new()),
+            Default::default(),
+            Default::default(),
+            Default::default(),
+            None,
+            false,
+            false,
+            "Test".into(),
+            initial,
+            events.clone(),
+            "plans".into(),
+            kubetier::Catalog::embedded(),
+        );
+        let bridge = tokio::spawn(bridge_campaign_events_to_sse(
+            events.subscribe(),
+            state.sse_events.clone(),
+        ));
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = format!("http://{}/events", listener.local_addr().unwrap());
+        let server = tokio::spawn(async move {
+            axum::serve(listener, api::router_with_sse(state))
+                .await
+                .unwrap()
+        });
+        let mut response = reqwest::get(url).await.unwrap().error_for_status().unwrap();
+
+        let _ = events.publish(CampaignEvent::PlanComplete {
+            plan_id: "bridged".into(),
+        });
+        let event = tokio::time::timeout(std::time::Duration::from_secs(3), async {
+            let mut buffer = String::new();
+            loop {
+                while let Some(end) = buffer.find("\n\n") {
+                    let frame: String = buffer.drain(..end + 2).collect();
+                    let Some(data) = frame.lines().find_map(|l| l.strip_prefix("data: ")) else {
+                        continue;
+                    };
+                    let event: serde_json::Value = serde_json::from_str(data).unwrap();
+                    if event["type"] == "plan-complete" {
+                        return event;
+                    }
+                }
+                let chunk = response.chunk().await.unwrap().expect("open SSE stream");
+                buffer.push_str(std::str::from_utf8(&chunk).unwrap());
+            }
+        })
+        .await
+        .expect("plan-complete arrived");
+        assert_eq!(event["data"]["planId"], "bridged");
+
+        server.abort();
+        bridge.abort();
+        manager.abort();
     }
 
     #[test]

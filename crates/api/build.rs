@@ -172,6 +172,7 @@ impl IntoResponse for ApiError {
 #[async_trait::async_trait]
 pub trait ApiService: Clone + Send + Sync + 'static {
     fn participant_store(&self) -> crate::participant::Participants;
+    fn sse_events(&self) -> &crate::SseEventBus;
     fn viewer_presence(&self) -> crate::viewers::ViewerPresence;
 
     async fn get_running_pods(
