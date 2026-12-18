@@ -11,7 +11,7 @@ pub mod viewers;
 
 pub use api_handlers::frontend_handler;
 pub use mcp::McpConfig;
-pub use sse::{publish_sse_event, serialize_sse_event, SsePayload};
+pub use sse::{serialize_sse_event, SseEventBus, SsePayload};
 
 /// Keep frontend compression separate from API responses and long-lived SSE.
 /// Debug builds still proxy Vite unchanged, including its HMR headers.
