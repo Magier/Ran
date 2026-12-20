@@ -1,5 +1,4 @@
 use std::convert::Infallible;
-use std::sync::OnceLock;
 use std::time::Duration;
 
 use async_stream::stream;
@@ -14,13 +13,13 @@ pub(crate) struct SseEnvelope {
     pub(crate) data: String,
 }
 
-static SSE_EVENT_BUS: OnceLock<broadcast::Sender<SseEnvelope>> = OnceLock::new();
+#[derive(Clone)]
+pub struct SseEventBus(broadcast::Sender<SseEnvelope>);
 
-pub(crate) fn sse_event_bus() -> &'static broadcast::Sender<SseEnvelope> {
-    SSE_EVENT_BUS.get_or_init(|| {
-        let (tx, _rx) = broadcast::channel(256);
-        tx
-    })
+impl Default for SseEventBus {
+    fn default() -> Self {
+        Self(broadcast::channel(256).0)
+    }
 }
 
 pub trait SsePayload: Serialize {
@@ -41,21 +40,24 @@ pub fn serialize_sse_event<P: SsePayload>(payload: &P) -> serde_json::Result<Str
     })
 }
 
-pub fn publish_sse_event<P: SsePayload>(payload: P) {
-    let data = match serialize_sse_event(&payload) {
-        Ok(data) => data,
-        Err(err) => {
-            error!(event = P::EVENT_TYPE, %err, "failed to serialize SSE event");
-            return;
-        }
-    };
-    let _ = sse_event_bus().send(SseEnvelope {
-        event: P::EVENT_TYPE.to_string(),
-        data,
-    });
+impl SseEventBus {
+    pub fn publish<P: SsePayload>(&self, payload: P) {
+        let data = match serialize_sse_event(&payload) {
+            Ok(data) => data,
+            Err(err) => {
+                error!(event = P::EVENT_TYPE, %err, "failed to serialize SSE event");
+                return;
+            }
+        };
+        let _ = self.0.send(SseEnvelope {
+            event: P::EVENT_TYPE.to_string(),
+            data,
+        });
+    }
 }
 
 pub(crate) async fn events_handler(
+    bus: &SseEventBus,
     armory: Vec<armory::Ttp>,
     presence: crate::viewers::ViewerPresence,
     key: String,
@@ -64,7 +66,7 @@ pub(crate) async fn events_handler(
     let initial_payload = serialize_sse_event(&crate::ArmoryLoadedSseData(armory))
         .expect("armory-loaded SSE payload must serialize");
 
-    let mut rx = sse_event_bus().subscribe();
+    let mut rx = bus.0.subscribe();
     let (connection, viewers, mut viewer_events) = presence.connect(key, label);
     let snapshot = serde_json::json!({"type":"viewers", "data":{"viewers":viewers}}).to_string();
 

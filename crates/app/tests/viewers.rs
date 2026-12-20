@@ -80,6 +80,51 @@ impl Client {
     }
 }
 
+struct Server(tokio::task::JoinHandle<()>);
+
+impl Drop for Server {
+    fn drop(&mut self) {
+        self.0.abort();
+    }
+}
+
+async fn serve(state: app::AppState) -> (String, Server) {
+    let router = api::router_with_sse(state);
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let base = format!("http://{}", listener.local_addr().unwrap());
+    let server = tokio::spawn(async move { axum::serve(listener, router).await.unwrap() });
+    (base, Server(server))
+}
+
+#[tokio::test]
+async fn campaign_events_reach_only_subscribers_of_the_publishing_app() {
+    use api::ApiService;
+    let _ = rustls::crypto::ring::default_provider().install_default();
+    let (app_a, _, tasks_a) = state();
+    let (app_b, _, tasks_b) = state();
+    let _tasks: Vec<_> = tasks_a.into_iter().chain(tasks_b).map(Server).collect();
+    let (base_a, _server_a) = serve(app_a.clone()).await;
+    let (base_b, _server_b) = serve(app_b.clone()).await;
+    let http = reqwest::Client::new();
+    let mut first = Client::connect(&http, &base_a, "viewer=one").await;
+    let mut second = Client::connect(&http, &base_a, "viewer=two").await;
+    let mut other = Client::connect(&http, &base_b, "viewer=three").await;
+
+    // Publishing in order gives B a positive delivery check. A shared channel
+    // would deliver A's marker to B first.
+    for (app, id) in [(&app_a, "from-a"), (&app_b, "from-b")] {
+        app.sse_events()
+            .publish(api::PlanCompleteSseData { plan_id: id.into() });
+    }
+    for (client, id) in [
+        (&mut first, "from-a"),
+        (&mut second, "from-a"),
+        (&mut other, "from-b"),
+    ] {
+        assert_eq!(client.next("plan-complete").await["planId"], id);
+    }
+}
+
 #[tokio::test]
 async fn viewers_snapshot_join_leave_reconnect_and_reset() {
     let _ = rustls::crypto::ring::default_provider().install_default();
@@ -90,17 +135,7 @@ async fn viewers_snapshot_join_leave_reconnect_and_reset() {
     let profile = api::ApiService::participant_store(&state)
         .create("Alice", ran_domain::ParticipantKind::Human)
         .unwrap();
-    let router = api::router_with_sse(state);
-    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let base = format!("http://{}", listener.local_addr().unwrap());
-    let server = tokio::spawn(async move { axum::serve(listener, router).await.unwrap() });
-    struct Server(tokio::task::JoinHandle<()>);
-    impl Drop for Server {
-        fn drop(&mut self) {
-            self.0.abort();
-        }
-    }
-    let _server = Server(server);
+    let (base, _server) = serve(state).await;
     let _managers: Vec<_> = manager.into_iter().map(Server).collect();
     let http = reqwest::Client::new();
     for query in [

@@ -225,7 +225,14 @@ pub(crate) async fn events_sse_handler<S: ApiService>(
         })
         .await
         .unwrap_or_default();
-    Ok(events_handler(armory, service.viewer_presence(), key, label).await)
+    Ok(events_handler(
+        service.sse_events(),
+        armory,
+        service.viewer_presence(),
+        key,
+        label,
+    )
+    .await)
 }
 
 pub(crate) async fn graph_handler<S: ApiService>(
