@@ -12,7 +12,8 @@ pub mod viewers;
 
 pub use api_handlers::frontend_handler;
 pub use mcp::McpConfig;
-// The router included above resolves ApiService at the crate root.
+// The generated `router<S: ApiService>` uses this trait in the crate root.
+// Re-exporting it here also preserves `api::ApiService` for downstream crates.
 pub use service::ApiService;
 pub use sse::{serialize_sse_event, SseEventBus, SsePayload};
 
