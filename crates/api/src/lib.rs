@@ -5,12 +5,15 @@ pub mod mcp;
 mod operations;
 pub mod participant;
 mod permission_assessments;
+mod service;
 mod sse;
 mod state_conversions;
 pub mod viewers;
 
 pub use api_handlers::frontend_handler;
 pub use mcp::McpConfig;
+// The router included above resolves ApiService at the crate root.
+pub use service::ApiService;
 pub use sse::{serialize_sse_event, SseEventBus, SsePayload};
 
 /// Keep frontend compression separate from API responses and long-lived SSE.
