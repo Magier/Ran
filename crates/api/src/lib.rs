@@ -5,12 +5,16 @@ pub mod mcp;
 mod operations;
 pub mod participant;
 mod permission_assessments;
+mod service;
 mod sse;
 mod state_conversions;
 pub mod viewers;
 
 pub use api_handlers::frontend_handler;
 pub use mcp::McpConfig;
+// The generated `router<S: ApiService>` uses this trait in the crate root.
+// Re-exporting it here also preserves `api::ApiService` for downstream crates.
+pub use service::ApiService;
 pub use sse::{serialize_sse_event, SseEventBus, SsePayload};
 
 /// Keep frontend compression separate from API responses and long-lived SSE.
