@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import cytoscape from 'cytoscape';
 import {
 	captureManualPosition,
+	inheritAliasPositions,
 	fixedPositionsForLayout,
 	restoreManualPositions
 } from './graph_positions';
@@ -73,5 +74,48 @@ describe('manual graph positions', () => {
 		const cy = compoundGraph();
 
 		expect(() => restoreManualPositions(cy, { missing: { x: 20, y: 30 } })).not.toThrow();
+	});
+});
+
+describe('identity refinement', () => {
+	it('plans live position and pin transfers without mutating input maps', () => {
+		const cy = compoundGraph();
+		const manual: PosMap = {};
+		const positions: PosMap = { outside: { x: 0, y: 0 } };
+		captureManualPosition(cy.$id('outside'), manual);
+		const result = inheritAliasPositions(
+			cy,
+			{ outside: 'canonical' },
+			new Set(['outside']),
+			new Set(['canonical']),
+			positions,
+			manual,
+			'outside'
+		);
+		expect(result.stable.has('canonical')).toBe(true);
+		expect(result.aliasesBySource.get('outside')).toBe('canonical');
+		expect(positions.canonical).toBeUndefined();
+		expect(manual.canonical).toBeUndefined();
+		expect(result.inherited.canonical).toEqual({ x: 100, y: 100 });
+		expect(result.pins.canonical).toEqual(result.inherited.canonical);
+		cy.destroy();
+	});
+	it('never replaces an already visible destination or guesses a match for a missing ID', () => {
+		const cy = compoundGraph();
+		const positions: PosMap = { outside: { x: 100, y: 100 } };
+		const result = inheritAliasPositions(
+			cy,
+			{ 'pod-a': 'outside', 'pod-b': 'absent' },
+			new Set(['outside', 'pod-a', 'pod-b']),
+			new Set(['outside', 'new']),
+			positions,
+			{},
+			'pod-a'
+		);
+		expect(result.aliasesBySource.get('pod-a')).toBe('outside');
+		expect(result.inherited).toEqual({});
+		expect(positions).toEqual({ outside: { x: 100, y: 100 } });
+		expect(result.stable.has('new')).toBe(false);
+		cy.destroy();
 	});
 });

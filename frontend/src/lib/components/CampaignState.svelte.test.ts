@@ -224,7 +224,7 @@ describe('CampaignState initialization', () => {
 			entities: {
 				'c2/ran': { id: 'c2/ran', name: 'Ran', kind: 'C2' }
 			},
-			entityAliases: {},
+			entityAliases: { 'c2/old': 'c2/ran' },
 			relations: []
 		} satisfies CampaignSnapshot);
 		const campaign = new CampaignState();
@@ -242,6 +242,7 @@ describe('CampaignState initialization', () => {
 
 		expect(campaign.isReady()).toBe(true);
 		expect(campaign.entities.map((entity) => entity.id)).toEqual(['c2/ran']);
+		expect(campaign.entityAliases).toEqual({ 'c2/old': 'c2/ran' });
 	});
 
 	it('treats an empty campaign snapshot as loaded', async () => {

@@ -105,6 +105,7 @@ const LIVE_OUTPUT_LIMIT = 1024 * 1024;
 export class CampaignState {
 	campaignId: number = $state(0);
 	entities = $state<Entity[]>([]);
+	entityAliases = $state.raw<State['entityAliases']>({});
 	relations = $state<Map<string, Relation>>(new Map());
 	namespaces = $state<Entity[]>([]);
 	pods = $state<Entity[]>([]);
@@ -383,6 +384,7 @@ export class CampaignState {
 		this.pendingSnapshotLabels = undefined;
 		this.snapshotReady = false;
 		this.entities = [];
+		this.entityAliases = {};
 		this.namespaces = [];
 		this.pods = [];
 		this.serviceAccounts = [];
@@ -494,6 +496,7 @@ export class CampaignState {
 		}
 
 		this.entities = entities;
+		this.entityAliases = state.entityAliases ?? {};
 		this.namespaces = namespaces;
 		this.pods = pods;
 		this.serviceAccounts = serviceAccounts;

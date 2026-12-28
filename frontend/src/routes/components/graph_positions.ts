@@ -47,3 +47,36 @@ export function restoreManualPositions(cy: cytoscape.Core, manualPositions: PosM
 		nodesToRestore.forEach(({ node, position }) => node.position(position));
 	});
 }
+
+/** Plan coordinate transfers for the API's flattened aliases. Existing
+ * destinations keep their location. In a merge, pins take priority over the
+ * caller's preferred source, then the first available location wins. */
+export function inheritAliasPositions(
+	cy: cytoscape.Core,
+	aliases: Readonly<Record<string, string>>,
+	previous: ReadonlySet<string>,
+	current: ReadonlySet<string>,
+	positions: Readonly<PosMap>,
+	manual: Readonly<PosMap>,
+	preferredSource?: string
+) {
+	const stable = new Set(previous);
+	const aliasesBySource = new Map<string, string>();
+	const renamed = new Map<string, string>();
+	const inherited: PosMap = {};
+	const pins: PosMap = {};
+	for (const [from, to] of Object.entries(aliases)) {
+		if (!previous.has(from) || current.has(from) || !current.has(to)) continue;
+		aliasesBySource.set(from, to);
+		if (previous.has(to)) continue;
+		const node = cy.$id(from);
+		const point = node.nonempty() ? node.position() : (manual[from] ?? positions[from]);
+		if (!point) continue;
+		if (stable.has(to) && (pins[to] || (!manual[from] && from !== preferredSource))) continue;
+		inherited[to] = { ...point };
+		if (manual[from]) pins[to] = { ...manual[from] };
+		stable.add(to);
+		renamed.set(to, from);
+	}
+	return { stable, aliasesBySource, renamed, inherited, pins };
+}

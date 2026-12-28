@@ -1,3 +1,4 @@
+import { COLLAPSED_NODE_CLASS } from './graph_compounds';
 import type cytoscape from 'cytoscape';
 import type { Edge } from '#lib/api/index.js';
 import { hasKnowledgeProvenance } from '#lib/knowledgeProvenance.js';
@@ -165,18 +166,29 @@ export function restoreConsolidatedEdges(cy: cytoscape.Core, node: cytoscape.Nod
 }
 
 /**
- * Idempotent safety net: consolidate edges for EVERY currently-collapsed compound
- * node in the graph. On fresh page load the compounds are restored as collapsed
- * without necessarily firing a clean `aftercollapse` for each (the mount effect
- * expands-then-recollapses, and events can be swallowed or skipped), so relying
- * on the event alone leaves child edges un-consolidated. Call this after the
- * mount/update reconciliation to guarantee every collapsed node shows one meta-edge
- * per external neighbour. Safe to call repeatedly.
+ * Hide nodes (and their edges) belonging to the specified namespaces.
+ * Uses the 'namespace-filtered' class to track which elements were hidden
+ * by this filter, so other hide/show logic isn't affected.
  */
-export function reconcileCollapsedEdges(cy: cytoscape.Core) {
-	cy.nodes('.cy-expand-collapse-collapsed-node').forEach((node) => {
-		consolidateCollapsedEdges(cy, node);
+export function applyNamespaceFilters(cy: cytoscape.Core, hidden: ReadonlySet<string>) {
+	const filtered = new Set<string>();
+	cy.nodes().forEach((n) => {
+		if (!hidden.has(n.data('name')) || !(n.isParent() || n.hasClass(COLLAPSED_NODE_CLASS))) return;
+		filtered.add(n.id());
+		n.descendants().forEach((child) => {
+			filtered.add(child.id());
+		});
 	});
+	cy.elements().forEach((el: cytoscape.NodeSingular | cytoscape.EdgeSingular) => {
+		const hide = el.isNode()
+			? filtered.has(el.id())
+			: filtered.has(el.source().id()) || filtered.has(el.target().id());
+		if (hide === el.hasClass('namespace-filtered')) return;
+		el.toggleClass('namespace-filtered', hide);
+		if (hide) el.hide();
+		else if (!el.hasClass(COLLAPSED_EDGE_CLASS) && !el.hasClass(EDGE_FILTERED_CLASS)) el.show();
+	});
+	hideRedundantInformationalEdges(cy);
 }
 
 /**
@@ -219,60 +231,36 @@ export function hideRedundantInformationalEdges(cy: cytoscape.Core) {
 		const pair = `${e.source().id()}->${e.target().id()}`;
 		const name = e.data('name');
 
-		if (name === 'runs-on') {
-			// Hide runs-on if any other relation exists for this pair
-			const names = pairEdgeNames.get(pair);
-			if (names && names.size > 1) {
-				e.hide();
-			} else {
-				e.show();
-			}
-		} else if (hasActionableEdge.has(pair)) {
-			e.hide();
-		} else {
-			e.show();
+		const hide =
+			name === 'runs-on' ? (pairEdgeNames.get(pair)?.size ?? 0) > 1 : hasActionableEdge.has(pair);
+		if (hide !== (e.style('display') === 'none')) {
+			if (hide) e.hide();
+			else e.show();
 		}
 	});
 }
 
 /** Apply relation-type visibility without disturbing namespace or collapse hiding. */
 export function applyEdgeTypeFilters(cy: cytoscape.Core, hiddenEdgeTypes: ReadonlySet<string>) {
-	cy.edges(`.${EDGE_FILTERED_CLASS}`).forEach((edge) => {
-		edge.removeClass(EDGE_FILTERED_CLASS);
-		if (!edge.hasClass('namespace-filtered') && !edge.hasClass(COLLAPSED_EDGE_CLASS)) {
-			edge.show();
+	cy.edges().forEach((edge) => {
+		const meta = edge.data('isMetaEdge');
+		const types: string[] =
+			meta && Array.isArray(edge.data('edgeTypes')) ? edge.data('edgeTypes') : [edge.data('name')];
+		const visible = types.filter((type) => !hiddenEdgeTypes.has(type));
+		const hide = visible.length === 0;
+		if (hide !== edge.hasClass(EDGE_FILTERED_CLASS)) {
+			edge.toggleClass(EDGE_FILTERED_CLASS, hide);
+			if (hide) edge.hide();
+			else if (!edge.hasClass('namespace-filtered') && !edge.hasClass(COLLAPSED_EDGE_CLASS))
+				edge.show();
 		}
-	});
-
-	cy.edges('[!isMetaEdge]').forEach((edge) => {
-		if (hiddenEdgeTypes.has(edge.data('name'))) {
-			edge.addClass(EDGE_FILTERED_CLASS);
-			edge.hide();
-		}
-	});
-
-	cy.edges('[?isMetaEdge]').forEach((edge) => {
-		const edgeTypes: string[] = Array.isArray(edge.data('edgeTypes'))
-			? edge.data('edgeTypes')
-			: [edge.data('name')];
-		const visibleTypes = edgeTypes.filter((edgeType) => !hiddenEdgeTypes.has(edgeType));
-
-		if (visibleTypes.length === 0) {
-			edge.addClass(EDGE_FILTERED_CLASS);
-			edge.hide();
-			return;
-		}
-
-		const uniqueVisibleTypes = [...new Set(visibleTypes)];
-		edge.data(
-			'name',
-			uniqueVisibleTypes.length === 1 ? uniqueVisibleTypes[0] : `${visibleTypes.length} relations`
-		);
-		const typeInfo: Record<string, boolean> = edge.data('edgeTypeInformational') ?? {};
-		edge.data(
-			'informational',
-			uniqueVisibleTypes.every((edgeType) => Boolean(typeInfo[edgeType]))
-		);
+		if (hide || !meta) return;
+		const unique = [...new Set(visible)];
+		const name = unique.length === 1 ? unique[0] : `${visible.length} relations`;
+		const info: Record<string, boolean> = edge.data('edgeTypeInformational') ?? {};
+		const informational = unique.every((type) => Boolean(info[type]));
+		if (name !== edge.data('name') || informational !== edge.data('informational'))
+			edge.data({ name, informational });
 	});
 
 	hideRedundantInformationalEdges(cy);

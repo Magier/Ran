@@ -3,8 +3,8 @@ import cytoscape from 'cytoscape';
 import {
 	consolidateCollapsedEdges,
 	restoreConsolidatedEdges,
-	reconcileCollapsedEdges,
 	hideRedundantInformationalEdges,
+	applyNamespaceFilters,
 	applyEdgeTypeFilters,
 	elementsForGraphLayout,
 	toCyEdge,
@@ -13,7 +13,7 @@ import {
 } from './graph_edges';
 import type { Edge } from '#lib/api/index.js';
 
-const COLLAPSED_NODE_CLASS = 'cy-expand-collapse-collapsed-node';
+import { COLLAPSED_NODE_CLASS } from './graph_compounds';
 
 // These tests exercise the edge-visibility helpers directly against a headless
 // cytoscape instance. We deliberately do NOT drive the real cytoscape-expand-collapse
@@ -187,35 +187,6 @@ describe('consolidateCollapsedEdges', () => {
 	});
 });
 
-describe('reconcileCollapsedEdges', () => {
-	it('consolidates every collapsed node even when no per-node event fired', () => {
-		// Fresh-load case: the compound is restored as collapsed (class present) but
-		// its child edges were never consolidated because no clean aftercollapse fired.
-		const cy = mountCy(collapsedNsRunsOn());
-		markCollapsed(cy, 'ns');
-
-		// Precondition: children are still separate, un-consolidated edges.
-		expect(visibleEdges(cy).length).toBe(3);
-
-		reconcileCollapsedEdges(cy);
-		hideRedundantInformationalEdges(cy);
-
-		expect(visibleEdges(cy)).toEqual(['ns->nodeX [meta-ns-to-nodeX]']);
-	});
-
-	it('is idempotent (repeat calls do not duplicate the meta-edge)', () => {
-		const cy = mountCy(collapsedNsRunsOn());
-		markCollapsed(cy, 'ns');
-
-		reconcileCollapsedEdges(cy);
-		reconcileCollapsedEdges(cy);
-		consolidateCollapsedEdges(cy, cy.getElementById('ns'));
-
-		expect(cy.getElementById('meta-ns-to-nodeX').length).toBe(1);
-		expect(visibleEdges(cy)).toEqual(['ns->nodeX [meta-ns-to-nodeX]']);
-	});
-});
-
 describe('toCyEdge', () => {
 	const sessionEdge = (broken?: boolean): Edge => ({
 		id: 'c2/ran-[c2.session]->system/victim',
@@ -340,4 +311,21 @@ describe('elementsForGraphLayout', () => {
 		expect(layoutElements.getElementById('hidden').length).toBe(0);
 		expect(layoutElements.getElementById('reach').length).toBe(0);
 	});
+});
+
+it('restores namespace visibility without undoing a relation filter', () => {
+	const cy = mountCy([
+		{ data: { id: 'ns', name: 'hidden' } },
+		{ data: { id: 'pod', parent: 'ns' } },
+		{ data: { id: 'external' } },
+		{ data: { id: 'link', source: 'pod', target: 'external', name: 'uses' } }
+	]);
+	applyEdgeTypeFilters(cy, new Set(['uses']));
+	applyNamespaceFilters(cy, new Set(['hidden']));
+	expect(cy.$id('pod').visible()).toBe(false);
+	expect(cy.$id('external').visible()).toBe(true);
+	applyNamespaceFilters(cy, new Set());
+	expect(cy.$id('pod').visible()).toBe(true);
+	expect(cy.$id('link').visible()).toBe(false);
+	cy.destroy();
 });
