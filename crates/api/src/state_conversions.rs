@@ -38,6 +38,9 @@ pub(crate) fn campaign_to_campaign_state(
             "kind".to_string(),
             Value::String(entity.entity_kind().to_string()),
         );
+        if let Some(name) = campaign.entity_display_name(&entity.entity_id()) {
+            data.insert("displayName".to_string(), Value::String(name.to_owned()));
+        }
         if let Some(namespace) = entity.namespace() {
             data.insert(
                 "namespace".to_string(),
@@ -304,6 +307,9 @@ pub(crate) fn campaign_to_graph(campaign: &Campaign, kubetier: &kubetier::Catalo
             id: id.clone(),
             entity_id: id,
             kind,
+            display_name: campaign
+                .entity_display_name(&entity.entity_id())
+                .map(str::to_owned),
             name: entity.entity_name().to_string(),
             parent,
             access_level: None,
@@ -873,6 +879,29 @@ mod tests {
         Redirector, ServiceAccount, Transport,
     };
     use std::collections::BTreeSet;
+
+    #[test]
+    fn entity_display_name_is_separate_from_semantic_name_in_both_views() {
+        let cluster = K8sCluster::new("demo");
+        let id = cluster.entity_id().0;
+        let mut campaign = Campaign::bootstrap("Ran", cluster);
+        assert_eq!(
+            campaign.set_entity_display_name(&id, "Primary"),
+            Ok((id.clone(), "Primary".to_owned()))
+        );
+        let catalog = kubetier::Catalog::embedded();
+        let graph = campaign_to_graph(&campaign, &catalog);
+        let node = graph
+            .nodes
+            .iter()
+            .find(|node| node.entity_id == id)
+            .unwrap();
+        assert_eq!(node.display_name.as_deref(), Some("Primary"));
+        assert_eq!(node.name, "demo");
+        let state = campaign_to_campaign_state(&campaign, &catalog);
+        assert_eq!(state.entities[&id]["displayName"], "Primary");
+        assert_eq!(state.entities[&id]["name"], "demo");
+    }
 
     #[test]
     fn same_host_session_edges_have_distinct_ids_in_both_api_views() {

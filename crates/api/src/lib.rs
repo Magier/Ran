@@ -37,6 +37,10 @@ pub fn router_with_sse<S: ApiService>(service: S) -> axum::Router {
             axum::routing::get(api_handlers::events_sse_handler::<S>),
         )
         .route(
+            "/api/entities/display-name",
+            axum::routing::put(api_handlers::set_entity_display_name_handler::<S>),
+        )
+        .route(
             "/api/graph",
             axum::routing::get(api_handlers::graph_handler::<S>),
         )

@@ -283,6 +283,12 @@ armory/TTPs/
 └── Resource Development/
 ```
 
+### Rename an entity on the graph
+
+Select an entity and press **F2** to edit its display name. The display name
+belongs to the current campaign. The entity's resource name, ID, relations,
+and action targets stay unchanged. Graph search accepts either name.
+
 ### Planner approaches
 
 Action selection is separate from execution. Human operation and predefined plans are available today; autonomous planning can be supplied by an external harness or developed within Ran:

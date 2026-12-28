@@ -43,6 +43,18 @@ function parentOf(cy: cytoscape.Core, id: string): string | null {
 }
 
 describe('toCyNode', () => {
+	it('updates the visible label without renaming or replacing the resource', () => {
+		const pod = node({ id: 'ns/dev/pod/worker', name: 'worker' });
+		const cy = mountCy([pod]);
+		refresh(cy, [{ ...pod, displayName: 'Build worker' }]);
+		const element = cy.getElementById(pod.id);
+		expect(element.data('label')).toBe('Build worker');
+		expect(element.data('name')).toBe('worker');
+		refresh(cy, [pod]);
+		expect(element.data('label')).toBe('worker');
+		cy.destroy();
+	});
+
 	it('carries a parent through unguarded', () => {
 		expect(toCyNode(node({ id: 'pod-a', parent: 'ns/x' }), {}).data.parent).toBe('ns/x');
 	});

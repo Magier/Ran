@@ -87,7 +87,134 @@ describe('viewer presence tracking', () => {
 	});
 });
 
+describe('entity display names', () => {
+	it('does not restore a previous campaign label when a delayed refresh finishes after reset', async () => {
+		vi.useFakeTimers();
+		try {
+			const pod = { id: 'pod/a', kind: 'Pod', name: 'worker' };
+			const graph = (): Graph => ({
+				nodes: [{ ...pod, entityId: pod.id }],
+				edges: [],
+				rootNodeId: ''
+			});
+			const snapshot = (): CampaignSnapshot => ({
+				entities: { [pod.id]: { ...pod } },
+				entityAliases: {},
+				relations: []
+			});
+			const campaign = new CampaignState();
+			campaign.api = fakeApi(Promise.resolve(graph()), Promise.resolve(snapshot()));
+			await campaign.init();
+			const on = campaign.api.on as unknown as ReturnType<typeof vi.fn>;
+			const handler = (name: string) => on.mock.calls.find(([event]) => event === name)![1];
+			let release!: (value: Graph) => void;
+			vi.mocked(campaign.api.GetGraph)
+				.mockReturnValueOnce(new Promise((resolve) => (release = resolve)))
+				.mockResolvedValueOnce(graph());
+			vi.mocked(campaign.api.GetCampaignState)
+				.mockResolvedValueOnce(snapshot())
+				.mockResolvedValueOnce(snapshot());
+			handler('facts-changed')({});
+			await vi.runAllTimersAsync();
+			expect(campaign.api.GetGraph).toHaveBeenCalledTimes(2);
+			handler('entity-display-name-changed')({ entityId: pod.id, displayName: 'Old campaign' });
+			expect(campaign.pods[0].displayName).toBe('Old campaign');
+			await campaign.onReset();
+			expect(campaign.pods[0].displayName).toBeUndefined();
+			release(graph());
+			await vi.runAllTimersAsync();
+			expect(campaign.pods[0].displayName).toBeUndefined();
+			expect(campaign.graph.nodes[0].displayName).toBeUndefined();
+		} finally {
+			vi.useRealTimers();
+		}
+	});
+
+	it('applies rename events by canonical ID, including during snapshot loading, without refetching', async () => {
+		vi.useFakeTimers();
+		try {
+			const pod = { id: 'pod/a', kind: 'Pod', name: 'worker' };
+			const other = { ...pod, id: 'pod/b' };
+			let resolveGraph!: (graph: Graph) => void;
+			const graph = new Promise<Graph>((resolve) => (resolveGraph = resolve));
+			const campaign = new CampaignState();
+			campaign.api = fakeApi(
+				graph,
+				Promise.resolve({
+					entities: { [pod.id]: pod, [other.id]: other },
+					entityAliases: {},
+					relations: []
+				})
+			);
+			campaign.api.SetEntityDisplayName = vi.fn().mockResolvedValue(undefined);
+			const initialized = campaign.init();
+			await Promise.resolve();
+			expect(campaign.api.GetGraph).toHaveBeenCalledOnce();
+			const on = campaign.api.on as unknown as ReturnType<typeof vi.fn>;
+			const notify = on.mock.calls.find(([type]) => type === 'entity-display-name-changed')![1];
+			notify({ entityId: pod.id, displayName: 'First' });
+			resolveGraph({
+				nodes: [pod, other].map((e) => ({ ...e, id: `node-${e.id}`, entityId: e.id })),
+				edges: [],
+				rootNodeId: ''
+			});
+			await initialized;
+			expect(campaign.entities[0].displayName).toBe('First');
+			await campaign.renameEntity(pod.id, 'Second');
+			expect(campaign.api.SetEntityDisplayName).toHaveBeenCalledWith(pod.id, 'Second');
+			notify({ entityId: pod.id, displayName: 'Second' });
+			expect(campaign.entities[0]).toMatchObject({ ...pod, displayName: 'Second' });
+			expect(campaign.pods[0].displayName).toBe('Second');
+			expect(campaign.graph.nodes.map((n) => n.displayName)).toEqual(['Second', undefined]);
+			expect(campaign.entities[1].displayName).toBeUndefined();
+			await vi.runAllTimersAsync();
+			expect(campaign.api.GetGraph).toHaveBeenCalledOnce();
+			expect(campaign.api.GetCampaignState).toHaveBeenCalledOnce();
+		} finally {
+			vi.useRealTimers();
+		}
+	});
+});
+
 describe('CampaignState initialization', () => {
+	it('installs the initial snapshot before running a queued live refresh', async () => {
+		vi.useFakeTimers();
+		try {
+			const pod = { id: 'pod/a', kind: 'Pod', name: 'Worker' };
+			const graph: Graph = { nodes: [{ ...pod, entityId: pod.id }], edges: [], rootNodeId: '' };
+			let release!: (value: Graph) => void;
+			const campaign = new CampaignState();
+			campaign.api = fakeApi(
+				new Promise((resolve) => (release = resolve)),
+				Promise.resolve({
+					entities: { [pod.id]: pod },
+					entityAliases: {},
+					relations: []
+				})
+			);
+			const initialized = campaign.init();
+			await Promise.resolve();
+			const on = campaign.api.on as unknown as ReturnType<typeof vi.fn>;
+			const changed = on.mock.calls.find(([type]) => type === 'facts-changed')![1];
+			let finishRefresh!: (value: Graph) => void;
+			vi.mocked(campaign.api.GetGraph).mockReturnValueOnce(
+				new Promise((resolve) => (finishRefresh = resolve))
+			);
+			changed({});
+			changed({});
+			await vi.runAllTimersAsync();
+			release(graph);
+			await initialized;
+			expect([campaign.isReady(), campaign.entities[0]?.name]).toEqual([true, 'Worker']);
+			await vi.runAllTimersAsync();
+			expect(campaign.api.GetGraph).toHaveBeenCalledTimes(2);
+			finishRefresh(graph);
+			await vi.runAllTimersAsync();
+		} finally {
+			vi.useRealTimers();
+		}
+	});
+
 	it('does not become ready before graph and campaign state form one snapshot', async () => {
 		let resolveGraph!: (graph: Graph) => void;
 		const graphPromise = new Promise<Graph>((resolve) => {

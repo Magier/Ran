@@ -18,6 +18,8 @@ pub trait ApiService: Clone + Send + Sync + 'static {
         cmd: campaign::ExecuteActionRequest,
     ) -> Result<campaign::ExecuteActionResult, ApiError>;
 
+    fn set_entity_display_name(&self, entity_id: &str, display_name: &str) -> Result<(), ApiError>;
+
     async fn get_campaign(&self) -> Result<campaign::Campaign, ApiError>;
 
     /// Safe startup-time configuration used by the web UI.

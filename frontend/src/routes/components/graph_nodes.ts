@@ -9,7 +9,7 @@ export type PosMap = Record<string, Pos>;
 export type CyNode = {
 	id: string;
 	label: string;
-	data: Node & { scenarioProvided: boolean };
+	data: Node & { label: string; scenarioProvided: boolean };
 	position?: Pos;
 };
 
@@ -34,10 +34,11 @@ export type CyNode = {
  *   not data, so reparenting needs `syncNodeParent` instead.
  */
 export function toCyNode(n: Node, nodePos: PosMap): CyNode {
+	const label = n.displayName ?? n.name;
 	const cyNode: CyNode = {
 		id: n.id,
-		label: n.name,
-		data: { ...n, scenarioProvided: hasKnowledgeProvenance(n.provenance, 'scenario') }
+		label,
+		data: { ...n, label, scenarioProvided: hasKnowledgeProvenance(n.provenance, 'scenario') }
 	};
 
 	if (Object.hasOwn(nodePos, n.id)) {

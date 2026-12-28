@@ -101,6 +101,10 @@ pub enum CampaignEvent {
         new_entities: Vec<EntitySummary>,
         new_relations: Vec<RelationSummary>,
     },
+    EntityDisplayNameChanged {
+        entity_id: String,
+        display_name: String,
+    },
     EntityMerged {
         from: String,
         into: String,

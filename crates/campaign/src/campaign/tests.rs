@@ -64,6 +64,43 @@ fn a_merged_away_system_id_resolves_to_the_surviving_pod() {
 }
 
 #[test]
+fn entity_display_name_follows_merged_identity_until_removal() {
+    let mut campaign = Campaign::bootstrap("ran", K8sCluster::new("demo"));
+    let system = ran_domain::UnknownSystem::new("db");
+    let stale = system.entity_id();
+    campaign.insert_entity(&system);
+    campaign
+        .set_entity_display_name(&stale.0, "Primary")
+        .unwrap();
+
+    let pod = Pod::new("db", "default");
+    let id = pod.entity_id();
+    let mut facts = crate::FactsUpdate::default();
+    facts.new_entities.push(Box::new(pod.clone()));
+    facts.entity_aliases.insert((stale.clone(), id.clone()));
+    campaign.apply_facts(&facts);
+    assert_eq!(campaign.entity_display_name(&id), Some("Primary"));
+    assert_eq!(campaign.entity_display_name(&stale), None);
+    assert_eq!(
+        campaign.set_entity_display_name(&stale.0, " Replica "),
+        Ok((id.0.clone(), "Replica".to_owned()))
+    );
+    campaign.insert_entity(&pod);
+    assert_eq!(campaign.entity_display_name(&id), Some("Replica"));
+
+    campaign.remove_entity_by_id(&id);
+    assert_eq!(
+        campaign.set_entity_display_name(&id.0, "Missing"),
+        Err(super::DisplayNameError::UnknownEntity)
+    );
+    campaign.insert_entity(&pod);
+    assert_eq!(campaign.entity_display_name(&id), None);
+    campaign.set_entity_display_name(&id.0, "New").unwrap();
+    campaign.reset("ran", K8sCluster::new("demo"));
+    assert_eq!(campaign.entity_display_name(&id), None);
+}
+
+#[test]
 fn network_rediscovery_does_not_pull_an_authoritative_pod_out_of_its_namespace() {
     use ran_domain::NameConfidence;
 
