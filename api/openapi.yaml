@@ -798,6 +798,7 @@ components:
         - $ref: '#/components/schemas/ViewerLeftSseEvent'
         - $ref: '#/components/schemas/ArmoryLoadedSseEvent'
         - $ref: '#/components/schemas/FactsChangedSseEvent'
+        - $ref: '#/components/schemas/EntityDisplayNameChangedSseEvent'
         - $ref: '#/components/schemas/EntityMergedSseEvent'
         - $ref: '#/components/schemas/ParseAuditedSseEvent'
         - $ref: '#/components/schemas/TtpDispatchedSseEvent'
@@ -909,6 +910,25 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/ExecutionRelation'
+
+    EntityDisplayNameChangedSseEvent:
+      type: object
+      required: [type, data]
+      properties:
+        type:
+          type: string
+          enum: [entity-display-name-changed]
+        data:
+          $ref: '#/components/schemas/EntityDisplayNameChangedSseData'
+    EntityDisplayNameChangedSseData:
+      type: object
+      required: [entityId, displayName]
+      properties:
+        entityId:
+          type: string
+          description: Canonical ID of the renamed entity.
+        displayName:
+          type: string
 
     EntityMergedSseEvent:
       type: object

@@ -89,7 +89,8 @@ async fn display_name_updates_are_validated_and_broadcast() {
     assert!(response.bytes().await.unwrap().is_empty());
     assert!(matches!(
         subscriber.try_recv(),
-        Ok(campaign::CampaignEvent::FactsChanged { .. })
+        Ok(campaign::CampaignEvent::EntityDisplayNameChanged { entity_id, display_name })
+            if entity_id == id && display_name == label
     ));
     let state: serde_json::Value = client
         .get(format!("{origin}/api/campaign-state"))

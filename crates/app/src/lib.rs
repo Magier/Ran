@@ -445,31 +445,29 @@ impl ApiService for AppState {
     }
 
     fn set_entity_display_name(&self, entity_id: &str, display_name: &str) -> Result<(), ApiError> {
-        if entity_id.trim().is_empty() {
-            return Err(ApiError::bad_request("entityId must not be blank"));
-        }
-        if display_name.chars().any(char::is_control) {
-            return Err(ApiError::bad_request(
-                "displayName cannot contain control characters",
-            ));
-        }
-        let name = display_name.trim();
-        if name.is_empty() || name.chars().count() > 128 {
-            return Err(ApiError::bad_request(
-                "displayName must contain 1 to 128 characters",
-            ));
-        }
-        self.campaign
+        use campaign::DisplayNameError;
+        let mut campaign = self
+            .campaign
             .write()
-            .map_err(|_| ApiError::internal("campaign lock poisoned"))?
-            .set_entity_display_name(entity_id, name)
-            .ok_or_else(|| ApiError::not_found("unknown entityId"))?;
-        // Refresh graph and campaign-state subscribers without reporting discoveries.
-        let _ = self.campaign_events.publish(CampaignEvent::FactsChanged {
-            cmd_id: String::new(),
-            new_entities: Vec::new(),
-            new_relations: Vec::new(),
-        });
+            .map_err(|_| ApiError::internal("campaign lock poisoned"))?;
+        let (entity_id, display_name) = campaign
+            .set_entity_display_name(entity_id, display_name)
+            .map_err(|e| match e {
+            DisplayNameError::BlankEntityId => ApiError::bad_request("entityId must not be blank"),
+            DisplayNameError::ControlCharacter => {
+                ApiError::bad_request("displayName cannot contain control characters")
+            }
+            DisplayNameError::InvalidLength => {
+                ApiError::bad_request("displayName must contain 1 to 128 characters")
+            }
+            DisplayNameError::UnknownEntity => ApiError::not_found("unknown entityId"),
+        })?;
+        let _ = self
+            .campaign_events
+            .publish(CampaignEvent::EntityDisplayNameChanged {
+                entity_id,
+                display_name,
+            });
         Ok(())
     }
 
@@ -2939,6 +2937,15 @@ async fn bridge_campaign_events_to_sse(
                     new_relations,
                 });
             }
+            Ok(CampaignEvent::EntityDisplayNameChanged {
+                entity_id,
+                display_name,
+            }) => {
+                bus.publish(api::EntityDisplayNameChangedSseData {
+                    entity_id,
+                    display_name,
+                });
+            }
             Ok(CampaignEvent::EntityMerged { from, into, kind }) => {
                 bus.publish(entity_merged_sse_event(&from, &into, &kind));
             }
@@ -3186,6 +3193,22 @@ mod campaign_sse_tests {
         server.abort();
         bridge.abort();
         manager.abort();
+    }
+
+    #[test]
+    fn display_name_change_uses_the_public_sse_envelope() {
+        let event = api::EntityDisplayNameChangedSseData {
+            entity_id: "cluster/demo".into(),
+            display_name: "Demo".into(),
+        };
+        let payload = api::serialize_sse_event(&event).unwrap();
+        assert_eq!(
+            serde_json::from_str::<serde_json::Value>(&payload).unwrap(),
+            serde_json::json!({
+                "type": "entity-display-name-changed",
+                "data": {"entityId": "cluster/demo", "displayName": "Demo"}
+            })
+        );
     }
 
     #[test]

@@ -87,6 +87,53 @@ describe('viewer presence tracking', () => {
 	});
 });
 
+describe('entity display names', () => {
+	it('applies rename events by canonical ID, including during snapshot loading, without refetching', async () => {
+		vi.useFakeTimers();
+		try {
+			const pod = { id: 'pod/a', kind: 'Pod', name: 'worker' };
+			const other = { ...pod, id: 'pod/b' };
+			let resolveGraph!: (graph: Graph) => void;
+			const graph = new Promise<Graph>((resolve) => (resolveGraph = resolve));
+			const campaign = new CampaignState();
+			campaign.api = fakeApi(
+				graph,
+				Promise.resolve({
+					entities: { [pod.id]: pod, [other.id]: other },
+					entityAliases: {},
+					relations: []
+				})
+			);
+			campaign.api.SetEntityDisplayName = vi.fn().mockResolvedValue(undefined);
+			const initialized = campaign.init();
+			await Promise.resolve();
+			expect(campaign.api.GetGraph).toHaveBeenCalledOnce();
+			const on = campaign.api.on as unknown as ReturnType<typeof vi.fn>;
+			const notify = on.mock.calls.find(([type]) => type === 'entity-display-name-changed')![1];
+			notify({ entityId: pod.id, displayName: 'First' });
+			resolveGraph({
+				nodes: [pod, other].map((e) => ({ ...e, id: `node-${e.id}`, entityId: e.id })),
+				edges: [],
+				rootNodeId: ''
+			});
+			await initialized;
+			expect(campaign.entities[0].displayName).toBe('First');
+			await campaign.renameEntity(pod.id, 'Second');
+			expect(campaign.api.SetEntityDisplayName).toHaveBeenCalledWith(pod.id, 'Second');
+			notify({ entityId: pod.id, displayName: 'Second' });
+			expect(campaign.entities[0]).toMatchObject({ ...pod, displayName: 'Second' });
+			expect(campaign.pods[0].displayName).toBe('Second');
+			expect(campaign.graph.nodes.map((n) => n.displayName)).toEqual(['Second', undefined]);
+			expect(campaign.entities[1].displayName).toBeUndefined();
+			await vi.runAllTimersAsync();
+			expect(campaign.api.GetGraph).toHaveBeenCalledOnce();
+			expect(campaign.api.GetCampaignState).toHaveBeenCalledOnce();
+		} finally {
+			vi.useRealTimers();
+		}
+	});
+});
+
 describe('CampaignState initialization', () => {
 	it('does not become ready before graph and campaign state form one snapshot', async () => {
 		let resolveGraph!: (graph: Graph) => void;

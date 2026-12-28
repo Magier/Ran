@@ -284,6 +284,7 @@
 	const HEADER_FIELDS = new Set([
 		'id',
 		'name',
+		'displayName',
 		'namespace',
 		'kind',
 		'entityId',
@@ -474,6 +475,9 @@
 				{/if}
 			</button>
 		</div>
+		{#if obj.displayName}
+			<div class="mb-1"><span class="mr-1 font-semibold">Resource name:</span>{obj.name}</div>
+		{/if}
 		{#if obj.namespace}
 			<div class="mb-1" class:field-changed={highlightedFields['namespace']}>
 				<span class="mr-1 font-semibold">Namespace:</span>{obj.namespace}

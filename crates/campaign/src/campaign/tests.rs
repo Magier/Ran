@@ -82,14 +82,17 @@ fn entity_display_name_follows_merged_identity_until_removal() {
     assert_eq!(campaign.entity_display_name(&id), Some("Primary"));
     assert_eq!(campaign.entity_display_name(&stale), None);
     assert_eq!(
-        campaign.set_entity_display_name(&stale.0, "Replica"),
-        Some(id.0.clone())
+        campaign.set_entity_display_name(&stale.0, " Replica "),
+        Ok((id.0.clone(), "Replica".to_owned()))
     );
     campaign.insert_entity(&pod);
     assert_eq!(campaign.entity_display_name(&id), Some("Replica"));
 
     campaign.remove_entity_by_id(&id);
-    assert_eq!(campaign.set_entity_display_name(&id.0, "Missing"), None);
+    assert_eq!(
+        campaign.set_entity_display_name(&id.0, "Missing"),
+        Err(super::DisplayNameError::UnknownEntity)
+    );
     campaign.insert_entity(&pod);
     assert_eq!(campaign.entity_display_name(&id), None);
     campaign.set_entity_display_name(&id.0, "New").unwrap();

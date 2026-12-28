@@ -20,10 +20,10 @@ pub use c2::ExecTtp;
 pub use campaign::execution_planning::ClientExecutionPlanner as ExecutionPlanningContext;
 pub use campaign::{
     best_tool_readiness, procedure_readiness, procedure_required_tool, recommended_procedure,
-    Campaign, CampaignEntityRef, CampaignSystemEntityMut, CampaignSystemEntityRef, EntityType,
-    ExecuteActionError, ExecuteActionRequest, ExecuteActionResult, ExecutedActionEvent,
-    InitialClusterKnowledge, InitialKnowledge, InitialKubeconfigKnowledge, KubeletExecPlan,
-    ProcedureReadiness, TtpExecutionProcessing,
+    Campaign, CampaignEntityRef, CampaignSystemEntityMut, CampaignSystemEntityRef,
+    DisplayNameError, EntityType, ExecuteActionError, ExecuteActionRequest, ExecuteActionResult,
+    ExecutedActionEvent, InitialClusterKnowledge, InitialKnowledge, InitialKubeconfigKnowledge,
+    KubeletExecPlan, ProcedureReadiness, TtpExecutionProcessing,
 };
 pub use effects::{EffectCategory, EffectKind, FactsUpdate};
 pub use execution_record::{ExecutionEntity, ExecutionRecord, ExecutionRelation};

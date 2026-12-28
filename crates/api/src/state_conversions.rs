@@ -887,7 +887,7 @@ mod tests {
         let mut campaign = Campaign::bootstrap("Ran", cluster);
         assert_eq!(
             campaign.set_entity_display_name(&id, "Primary"),
-            Some(id.clone())
+            Ok((id.clone(), "Primary".to_owned()))
         );
         let catalog = kubetier::Catalog::embedded();
         let graph = campaign_to_graph(&campaign, &catalog);

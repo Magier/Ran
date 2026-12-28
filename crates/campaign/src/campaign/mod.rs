@@ -15,7 +15,10 @@ pub use execution::{
     best_tool_readiness, procedure_readiness, procedure_required_tool, recommended_procedure,
     ProcedureReadiness,
 };
-pub use state::{Campaign, InitialClusterKnowledge, InitialKnowledge, InitialKubeconfigKnowledge};
+pub use state::{
+    Campaign, DisplayNameError, InitialClusterKnowledge, InitialKnowledge,
+    InitialKubeconfigKnowledge,
+};
 pub use transport::KubeletExecPlan;
 pub use types::{
     ExecChannel, ExecuteActionError, ExecuteActionRequest, ExecuteActionResult,

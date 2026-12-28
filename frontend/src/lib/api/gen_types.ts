@@ -566,6 +566,7 @@ export interface components {
 			| components['schemas']['ViewerLeftSseEvent']
 			| components['schemas']['ArmoryLoadedSseEvent']
 			| components['schemas']['FactsChangedSseEvent']
+			| components['schemas']['EntityDisplayNameChangedSseEvent']
 			| components['schemas']['EntityMergedSseEvent']
 			| components['schemas']['ParseAuditedSseEvent']
 			| components['schemas']['TtpDispatchedSseEvent']
@@ -626,6 +627,16 @@ export interface components {
 			cmdId: string;
 			newEntities: components['schemas']['ExecutionEntity'][];
 			newRelations: components['schemas']['ExecutionRelation'][];
+		};
+		EntityDisplayNameChangedSseEvent: {
+			/** @enum {string} */
+			type: 'entity-display-name-changed';
+			data: components['schemas']['EntityDisplayNameChangedSseData'];
+		};
+		EntityDisplayNameChangedSseData: {
+			/** @description Canonical ID of the renamed entity. */
+			entityId: string;
+			displayName: string;
 		};
 		EntityMergedSseEvent: {
 			/** @enum {string} */

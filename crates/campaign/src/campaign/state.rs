@@ -46,6 +46,14 @@ pub struct InFlightOutput {
     pub stderr_truncated: bool,
 }
 
+#[derive(Debug, PartialEq, Eq)]
+pub enum DisplayNameError {
+    BlankEntityId,
+    ControlCharacter,
+    InvalidLength,
+    UnknownEntity,
+}
+
 /// Aggregate root for campaign knowledge and execution history.
 ///
 /// Storage is intentionally inaccessible to other crates. Callers can query
@@ -664,15 +672,29 @@ impl Campaign {
         current.0
     }
 
-    /// Store a presentation-only label and return the live entity's ID.
-    pub fn set_entity_display_name(&mut self, id: &str, name: &str) -> Option<String> {
+    /// Store a presentation-only label and return its canonical ID and normalized value.
+    pub fn set_entity_display_name(
+        &mut self,
+        id: &str,
+        name: &str,
+    ) -> Result<(String, String), DisplayNameError> {
+        if id.trim().is_empty() {
+            return Err(DisplayNameError::BlankEntityId);
+        }
+        if name.chars().any(char::is_control) {
+            return Err(DisplayNameError::ControlCharacter);
+        }
+        let name = name.trim();
+        if !(1..=128).contains(&name.chars().count()) {
+            return Err(DisplayNameError::InvalidLength);
+        }
         let canonical = EntityId::new(self.canonical_entity_id(id));
         if !self.entities.contains_id(&canonical) {
-            return None;
+            return Err(DisplayNameError::UnknownEntity);
         }
         self.entity_display_names
             .insert(canonical.clone(), name.to_owned());
-        Some(canonical.0)
+        Ok((canonical.0, name.to_owned()))
     }
 
     /// Look up the operator label for a live (canonical) entity ID.
@@ -1243,11 +1265,7 @@ impl Campaign {
         if !self.entities.contains::<T>(id) {
             return false;
         }
-        self.graph.remove_entity(id);
-        self.knowledge_provenance.remove_entity(id);
-        self.entity_aliases
-            .retain(|stale, preferred| stale != id && preferred != id);
-        self.entity_display_names.remove(id);
+        self.remove_entity_metadata(id);
         self.entities.remove_typed::<T>(id)
     }
 
@@ -1257,12 +1275,16 @@ impl Campaign {
         if !self.entities.contains_id(id) {
             return false;
         }
+        self.remove_entity_metadata(id);
+        self.entities.remove_entity(id)
+    }
+
+    fn remove_entity_metadata(&mut self, id: &EntityId) {
         self.graph.remove_entity(id);
         self.knowledge_provenance.remove_entity(id);
         self.entity_aliases
             .retain(|stale, preferred| stale != id && preferred != id);
         self.entity_display_names.remove(id);
-        self.entities.remove_entity(id)
     }
 
     /// Drop whichever listener holds `port`, returning how many were removed.
