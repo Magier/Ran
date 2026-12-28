@@ -1,4 +1,5 @@
 <script lang="ts">
+	import RenameEntity from './rename_entity.svelte';
 	import EntitlementInfo from './entitlement_info.svelte';
 	import FilesystemTree from './filesystem_tree.svelte';
 	import Icon from '@iconify/svelte';
@@ -436,12 +437,19 @@
 			<span
 				class="truncate text-sm font-bold md:text-base"
 				class:field-changed={highlightedFields['name']}
-				>{obj.name}{#if obj.meta?.name_confidence === 'derived'}<sup
+				>{obj.displayName ??
+					obj.name}{#if !obj.displayName && obj.meta?.name_confidence === 'derived'}<sup
 						class="text-surface-400 dark:text-surface-600 cursor-help"
 						title="Name is derived - inferred from heuristics or indirect sources, not confirmed by the Kubernetes API"
 						>*</sup
 					>{/if}</span
 			>
+			{#key objectId}
+				<RenameEntity
+					name={obj.displayName ?? obj.name}
+					onsave={(name) => campaignState.renameEntity(objectId, name)}
+				/>
+			{/key}
 			{#if obj.kind}
 				<span class="badge shrink-0 bg-indigo-200 text-xs text-indigo-800">{obj.kind}</span>
 			{/if}

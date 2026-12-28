@@ -93,6 +93,22 @@ pub(crate) async fn swagger_ui_handler() -> impl axum::response::IntoResponse {
 
 // --- Request / response types -----------------------------------------------
 
+#[derive(serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct DisplayNamePayload {
+    entity_id: String,
+    display_name: String,
+}
+
+pub(crate) async fn set_entity_display_name_handler<S: ApiService>(
+    State(service): State<S>,
+    body: Result<axum::Json<DisplayNamePayload>, axum::extract::rejection::JsonRejection>,
+) -> Result<axum::http::StatusCode, ApiError> {
+    let axum::Json(payload) = body.map_err(|e| ApiError::bad_request(e.body_text()))?;
+    service.set_entity_display_name(&payload.entity_id, &payload.display_name)?;
+    Ok(axum::http::StatusCode::NO_CONTENT)
+}
+
 #[derive(Debug, Clone, serde::Deserialize)]
 pub(crate) struct GetApplicableTtpsParams {
     #[serde(rename = "targetId")]

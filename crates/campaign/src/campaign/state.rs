@@ -106,6 +106,9 @@ pub struct Campaign {
     /// (see [`Self::canonical_entity_id`]).
     #[serde(default)]
     pub(crate) entity_aliases: HashMap<EntityId, EntityId>,
+    /// Presentation metadata. Never used to identify an entity or ground actions.
+    #[serde(default, skip_serializing_if = "HashMap::is_empty")]
+    pub(super) entity_display_names: HashMap<EntityId, String>,
 }
 
 #[derive(Debug, Clone)]
@@ -278,6 +281,7 @@ impl Campaign {
             session_traversals: HashMap::new(),
             knowledge_provenance,
             entity_aliases: HashMap::new(),
+            entity_display_names: HashMap::new(),
         }
     }
 
@@ -658,6 +662,22 @@ impl Campaign {
             }
         }
         current.0
+    }
+
+    /// Store a presentation-only label and return the live entity's ID.
+    pub fn set_entity_display_name(&mut self, id: &str, name: &str) -> Option<String> {
+        let canonical = EntityId::new(self.canonical_entity_id(id));
+        if !self.entities.contains_id(&canonical) {
+            return None;
+        }
+        self.entity_display_names
+            .insert(canonical.clone(), name.to_owned());
+        Some(canonical.0)
+    }
+
+    /// Look up the operator label for a live (canonical) entity ID.
+    pub fn entity_display_name(&self, id: &EntityId) -> Option<&str> {
+        self.entity_display_names.get(id).map(String::as_str)
     }
 
     /// Return every stale entity id mapped to its final surviving id.
@@ -1227,6 +1247,7 @@ impl Campaign {
         self.knowledge_provenance.remove_entity(id);
         self.entity_aliases
             .retain(|stale, preferred| stale != id && preferred != id);
+        self.entity_display_names.remove(id);
         self.entities.remove_typed::<T>(id)
     }
 
@@ -1240,6 +1261,7 @@ impl Campaign {
         self.knowledge_provenance.remove_entity(id);
         self.entity_aliases
             .retain(|stale, preferred| stale != id && preferred != id);
+        self.entity_display_names.remove(id);
         self.entities.remove_entity(id)
     }
 
@@ -1386,6 +1408,7 @@ mod planner_helper_tests {
             session_traversals: std::collections::HashMap::new(),
             knowledge_provenance: KnowledgeProvenanceStore::default(),
             entity_aliases: std::collections::HashMap::new(),
+            entity_display_names: HashMap::new(),
         }
     }
 

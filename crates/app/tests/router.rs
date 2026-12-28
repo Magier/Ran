@@ -1,7 +1,6 @@
 //! Guard the production router composition: frontend assets are compressed,
 //! API and SSE responses are not.
 //! Run after `pnpm --prefix frontend build`: cargo test -p app --release --test router
-#![cfg(not(debug_assertions))]
 
 use std::sync::{Arc, RwLock};
 
@@ -43,6 +42,68 @@ fn state() -> (app::AppState, campaign::CampaignEventBus) {
     (state, campaign_events)
 }
 
+#[tokio::test]
+async fn display_name_updates_are_validated_and_broadcast() {
+    use serde_json::json;
+
+    let _ = rustls::crypto::ring::default_provider().install_default();
+    let (state, events) = state();
+    let mut subscriber = events.subscribe();
+    let router = api::router_with_sse(state);
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let origin = format!("http://{}", listener.local_addr().unwrap());
+    let server = tokio::spawn(async move { axum::serve(listener, router).await.unwrap() });
+    let client = reqwest::Client::builder().no_proxy().build().unwrap();
+    let endpoint = format!("{origin}/api/entities/display-name");
+    let id = "c2/test";
+    for (body, expected) in [
+        (json!({"displayName": "test"}), 400),
+        (json!({"entityId": " ", "displayName": "test"}), 400),
+        (json!({"entityId": id, "displayName": "  "}), 400),
+        (json!({"entityId": id, "displayName": "label\n"}), 400),
+        (
+            json!({"entityId": id, "displayName": "猫".repeat(129)}),
+            400,
+        ),
+        (
+            json!({"entityId": "not-an-entity", "displayName": "ok"}),
+            404,
+        ),
+    ] {
+        let response = client.put(&endpoint).json(&body).send().await.unwrap();
+        assert_eq!(response.status(), expected);
+    }
+    assert!(matches!(
+        subscriber.try_recv(),
+        Err(tokio::sync::broadcast::error::TryRecvError::Empty)
+    ));
+
+    let label = "猫".repeat(128);
+    let response = client
+        .put(&endpoint)
+        .json(&json!({"entityId": id, "displayName": format!(" {label} ")}))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(response.status(), 204);
+    assert!(response.bytes().await.unwrap().is_empty());
+    assert!(matches!(
+        subscriber.try_recv(),
+        Ok(campaign::CampaignEvent::FactsChanged { .. })
+    ));
+    let state: serde_json::Value = client
+        .get(format!("{origin}/api/campaign-state"))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(state["entities"][id]["displayName"], label);
+    server.abort();
+}
+
+#[cfg(not(debug_assertions))]
 #[tokio::test]
 async fn only_frontend_assets_are_compressed() {
     let _ = rustls::crypto::ring::default_provider().install_default();

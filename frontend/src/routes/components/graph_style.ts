@@ -107,7 +107,7 @@ export function getGraphStyle(isDark: boolean = false): GraphStylesheetBlock[] {
 				'background-clip': 'none',
 				'background-opacity': 0,
 				// 'text-opacity': '0.4',
-				content: `data(name)`,
+				content: 'data(label)',
 				'font-size': '9',
 				// 'font-weight': 'bold',
 				'text-valign': 'bottom',

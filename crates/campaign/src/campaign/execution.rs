@@ -3494,6 +3494,11 @@ impl Campaign {
         self.graph.merge_entities(preferred_id, stale_id);
         self.knowledge_provenance
             .merge_entity(stale_id, preferred_id);
+        if let Some(label) = self.entity_display_names.remove(stale_id) {
+            self.entity_display_names
+                .entry(preferred_id.clone())
+                .or_insert(label);
+        }
         self.record_entity_alias(stale_id, preferred_id);
 
         if stale_id.0.starts_with("system/") {

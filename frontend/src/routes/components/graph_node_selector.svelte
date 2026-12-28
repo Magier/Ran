@@ -63,13 +63,16 @@
 		const query = searchQuery.toLowerCase();
 		const allNodes = cy.nodes().map((n) => ({
 			id: n.id(),
-			label: n.data('name') || n.data('label') || n.id(),
+			label: n.data('label') || n.data('name') || n.id(),
 			data: n.data()
 		}));
 
 		// Filter nodes by matching query in label or id
 		searchResults = allNodes.filter(
-			(n) => n.label.toLowerCase().includes(query) || n.id.toLowerCase().includes(query)
+			(n) =>
+				n.label.toLowerCase().includes(query) ||
+				n.data.name?.toLowerCase().includes(query) ||
+				n.id.toLowerCase().includes(query)
 		);
 		selectedSearchIndex = 0;
 	}

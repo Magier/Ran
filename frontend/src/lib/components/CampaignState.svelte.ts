@@ -19,6 +19,7 @@ import { DEFAULT_NAMESPACE_UI_CONFIG } from '#lib/namespace_filter.js';
 export type Entity = {
 	id: string;
 	name: string;
+	displayName?: string;
 	kind?: string;
 	namespace?: string;
 	accessLevel?: { User: number; Level: number } | string;
@@ -407,6 +408,11 @@ export class CampaignState {
 			this.liveRefreshTimer = undefined;
 			void this.#refreshLiveState();
 		}, 50);
+	}
+
+	async renameEntity(entityId: string, displayName: string): Promise<void> {
+		await this.api.SetEntityDisplayName(entityId, displayName);
+		this.#queueLiveRefresh();
 	}
 
 	async #refreshLiveState(): Promise<void> {

@@ -444,6 +444,35 @@ impl ApiService for AppState {
             .collect())
     }
 
+    fn set_entity_display_name(&self, entity_id: &str, display_name: &str) -> Result<(), ApiError> {
+        if entity_id.trim().is_empty() {
+            return Err(ApiError::bad_request("entityId must not be blank"));
+        }
+        if display_name.chars().any(char::is_control) {
+            return Err(ApiError::bad_request(
+                "displayName cannot contain control characters",
+            ));
+        }
+        let name = display_name.trim();
+        if name.is_empty() || name.chars().count() > 128 {
+            return Err(ApiError::bad_request(
+                "displayName must contain 1 to 128 characters",
+            ));
+        }
+        self.campaign
+            .write()
+            .map_err(|_| ApiError::internal("campaign lock poisoned"))?
+            .set_entity_display_name(entity_id, name)
+            .ok_or_else(|| ApiError::not_found("unknown entityId"))?;
+        // Refresh graph and campaign-state subscribers without reporting discoveries.
+        let _ = self.campaign_events.publish(CampaignEvent::FactsChanged {
+            cmd_id: String::new(),
+            new_entities: Vec::new(),
+            new_relations: Vec::new(),
+        });
+        Ok(())
+    }
+
     async fn get_campaign(&self) -> Result<Campaign, ApiError> {
         let guard = self
             .campaign
