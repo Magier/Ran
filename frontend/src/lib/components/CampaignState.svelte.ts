@@ -267,6 +267,7 @@ export class CampaignState {
 			this.#setState(state);
 			for (const [id, label] of updates) this.#applyDisplayName(id, label);
 			this.snapshotReady = true;
+			if (this.liveRefreshQueued) this.#queueLiveRefresh();
 		} finally {
 			if (this.pendingSnapshotLabels === updates) this.pendingSnapshotLabels = undefined;
 		}
@@ -412,7 +413,8 @@ export class CampaignState {
 	 */
 	#queueLiveRefresh(): void {
 		this.liveRefreshQueued = true;
-		if (this.liveRefreshTimer !== undefined || this.liveRefreshInFlight) return;
+		if (!this.snapshotReady || this.liveRefreshTimer !== undefined || this.liveRefreshInFlight)
+			return;
 
 		this.liveRefreshTimer = setTimeout(() => {
 			this.liveRefreshTimer = undefined;
