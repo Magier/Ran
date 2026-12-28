@@ -88,6 +88,48 @@ describe('viewer presence tracking', () => {
 });
 
 describe('entity display names', () => {
+	it('does not restore a previous campaign label when a delayed refresh finishes after reset', async () => {
+		vi.useFakeTimers();
+		try {
+			const pod = { id: 'pod/a', kind: 'Pod', name: 'worker' };
+			const graph = (): Graph => ({
+				nodes: [{ ...pod, entityId: pod.id }],
+				edges: [],
+				rootNodeId: ''
+			});
+			const snapshot = (): CampaignSnapshot => ({
+				entities: { [pod.id]: { ...pod } },
+				entityAliases: {},
+				relations: []
+			});
+			const campaign = new CampaignState();
+			campaign.api = fakeApi(Promise.resolve(graph()), Promise.resolve(snapshot()));
+			await campaign.init();
+			const on = campaign.api.on as unknown as ReturnType<typeof vi.fn>;
+			const handler = (name: string) => on.mock.calls.find(([event]) => event === name)![1];
+			let release!: (value: Graph) => void;
+			vi.mocked(campaign.api.GetGraph)
+				.mockReturnValueOnce(new Promise((resolve) => (release = resolve)))
+				.mockResolvedValueOnce(graph());
+			vi.mocked(campaign.api.GetCampaignState)
+				.mockResolvedValueOnce(snapshot())
+				.mockResolvedValueOnce(snapshot());
+			handler('facts-changed')({});
+			await vi.runAllTimersAsync();
+			expect(campaign.api.GetGraph).toHaveBeenCalledTimes(2);
+			handler('entity-display-name-changed')({ entityId: pod.id, displayName: 'Old campaign' });
+			expect(campaign.pods[0].displayName).toBe('Old campaign');
+			await campaign.onReset();
+			expect(campaign.pods[0].displayName).toBeUndefined();
+			release(graph());
+			await vi.runAllTimersAsync();
+			expect(campaign.pods[0].displayName).toBeUndefined();
+			expect(campaign.graph.nodes[0].displayName).toBeUndefined();
+		} finally {
+			vi.useRealTimers();
+		}
+	});
+
 	it('applies rename events by canonical ID, including during snapshot loading, without refetching', async () => {
 		vi.useFakeTimers();
 		try {

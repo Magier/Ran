@@ -127,7 +127,7 @@ export class CampaignState {
 	private initPromise: Promise<void> | null = null;
 	private hasConnectedToBackend = false;
 	private snapshotReady = $state(false);
-	private snapshotLabelUpdates = new Set<Map<string, string>>();
+	private pendingSnapshotLabels?: Map<string, string>;
 
 	init(): Promise<void> {
 		if (this.initPromise) return this.initPromise;
@@ -156,7 +156,7 @@ export class CampaignState {
 		this.api.on('viewer-left', (data) => timeline.viewerLeft(data, isOwnViewerId(data.viewerId)));
 		this.api.on('facts-changed', () => this.#queueLiveRefresh());
 		this.api.on('entity-display-name-changed', ({ entityId, displayName }) => {
-			for (const updates of this.snapshotLabelUpdates) updates.set(entityId, displayName);
+			this.pendingSnapshotLabels?.set(entityId, displayName);
 			this.#applyDisplayName(entityId, displayName);
 		});
 		this.api.on('parse-audited', (data) => {
@@ -259,15 +259,16 @@ export class CampaignState {
 	async #loadSnapshot(): Promise<void> {
 		// A rename can arrive while either half of the snapshot is still loading.
 		const updates = new Map<string, string>();
-		this.snapshotLabelUpdates.add(updates);
+		this.pendingSnapshotLabels = updates;
 		try {
 			const [graph, state] = await Promise.all([this.api.GetGraph(), this.api.GetCampaignState()]);
+			if (this.pendingSnapshotLabels !== updates) return;
 			this.graph = graph;
 			this.#setState(state);
 			for (const [id, label] of updates) this.#applyDisplayName(id, label);
 			this.snapshotReady = true;
 		} finally {
-			this.snapshotLabelUpdates.delete(updates);
+			if (this.pendingSnapshotLabels === updates) this.pendingSnapshotLabels = undefined;
 		}
 	}
 
@@ -378,6 +379,7 @@ export class CampaignState {
 	}
 
 	reset() {
+		this.pendingSnapshotLabels = undefined;
 		this.snapshotReady = false;
 		this.entities = [];
 		this.namespaces = [];
