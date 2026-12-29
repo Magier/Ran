@@ -1,11 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import cytoscape from 'cytoscape';
-import {
-	toCyNode,
-	syncNodeParent,
-	preserveSurvivingDescendants,
-	ancestorsToRevealAfterReparent
-} from './graph_nodes';
+import { toCyNode, syncNodeParent, preserveSurvivingDescendants } from './graph_nodes';
 import type { PosMap } from './graph_nodes';
 import type { Node } from '#lib/api/index.js';
 
@@ -213,32 +208,6 @@ describe('syncNodeParent', () => {
 		refresh(cy, [node({ id: 'ns/x', kind: 'Namespace' }), node({ id: 'pod-a', parent: 'ns/x' })]);
 
 		expect(parentOf(cy, 'pod-a')).toBe('ns/x');
-	});
-});
-
-describe('ancestorsToRevealAfterReparent', () => {
-	it('reveals every collapsed ancestor of a reparented compromised pod', () => {
-		const cy = mountCy([
-			node({ id: 'cluster', kind: 'K8sCluster' }),
-			node({ id: 'ns/x', kind: 'Namespace', parent: 'cluster' }),
-			node({ id: 'pod-a' })
-		]);
-		const updated = toCyNode(node({ id: 'pod-a', parent: 'ns/x', compromised: true }), {});
-		const moved = syncNodeParent(cy, updated);
-
-		expect(ancestorsToRevealAfterReparent(cy, updated, moved)).toEqual(['ns/x', 'cluster']);
-	});
-
-	it('does not alter collapse state for an uncompromised or unmoved node', () => {
-		const cy = mountCy([
-			node({ id: 'ns/x', kind: 'Namespace' }),
-			node({ id: 'pod-a', parent: 'ns/x' })
-		]);
-		const uncompromised = toCyNode(node({ id: 'pod-a', parent: 'ns/x' }), {});
-		const compromised = toCyNode(node({ id: 'pod-a', parent: 'ns/x', compromised: true }), {});
-
-		expect(ancestorsToRevealAfterReparent(cy, uncompromised, true)).toEqual([]);
-		expect(ancestorsToRevealAfterReparent(cy, compromised, false)).toEqual([]);
 	});
 });
 

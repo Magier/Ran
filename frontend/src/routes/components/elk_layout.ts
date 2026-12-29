@@ -89,9 +89,11 @@ export type LayoutParams = {
 	edgeNodeSpacing: number; // gap between edges and nodes across layer boundaries
 	aspectRatio: number; // target width/height ratio for the overall layout
 	// Compound (namespace) sub-layout
-	compoundEdgeLength: number; // stress target edge length within namespace compounds
+	compoundLayerSpacing: number; // horizontal gap inside compounds
 	compoundPadding: number; // padding inside namespace compound nodes
-	stressIterations: number; // max iterations of stress algorithm inside compounds
+	compoundNodeSpacing: number; // vertical gap inside compounds
+	viewportPadding: number; // margin in screen pixels
+
 	// Animation
 	animationDuration: number; // ms; 0 = instant
 	// Strategies
@@ -100,17 +102,37 @@ export type LayoutParams = {
 };
 
 export const DEFAULT_LAYOUT_PARAMS: LayoutParams = {
-	layerSpacing: 130,
-	nodeSpacing: 40,
-	edgeNodeSpacing: 20,
+	layerSpacing: 24,
+	nodeSpacing: 18,
+	edgeNodeSpacing: 8,
 	aspectRatio: 1.6,
-	compoundEdgeLength: 32,
+	compoundLayerSpacing: 16,
 	compoundPadding: 8,
-	stressIterations: 300,
+	compoundNodeSpacing: 12,
+	viewportPadding: 24,
+
 	animationDuration: 250,
 	layeringStrategy: 'NETWORK_SIMPLEX',
 	nodePlacementStrategy: 'BRANDES_KOEPF'
 };
+
+// Both layout paths grow to the right. Layers advance along x and
+// neighbors in the same layer are separated along y.
+export function spacingFor(params: LayoutParams, insideCompound: boolean) {
+	return insideCompound
+		? { x: params.compoundLayerSpacing, y: params.compoundNodeSpacing }
+		: { x: params.layerSpacing, y: params.nodeSpacing };
+}
+
+function layeredOptions(params: LayoutParams, insideCompound: boolean) {
+	const { x, y } = spacingFor(params, insideCompound);
+	return {
+		'elk.algorithm': 'layered',
+		'elk.direction': 'RIGHT',
+		'elk.layered.spacing.nodeNodeBetweenLayers': String(x),
+		'elk.spacing.nodeNode': String(y)
+	} as const;
+}
 
 /** Serialise a position for the elk.position layout option. */
 function elkPos(x: number, y: number): string {
@@ -121,7 +143,7 @@ function elkPos(x: number, y: number): string {
  * Builds a Cytoscape layout options object that drives ELK.
  *
  * @param positions - Saved positions from sessionStorage; used as hints for
- *                    elk.interactiveLayout so existing nodes don't move.
+ *                    elk.interactiveLayout.
  * @param params - Tunable spacing parameters (defaults to DEFAULT_LAYOUT_PARAMS).
  * @param fixedPositions - Explicit user positions that ELK must not replace.
  */
@@ -137,7 +159,6 @@ export function createElkLayout(
 		name: 'elk',
 		nodeDimensionsIncludeLabels: true,
 		fit: false,
-		padding: 60,
 		animate: params.animationDuration > 0,
 		animationDuration: params.animationDuration,
 		// ELK position options are hints, not constraints. Cytoscape applies this
@@ -146,14 +167,11 @@ export function createElkLayout(
 		transform: (node, position) => fixedPositions[node.id()] ?? position,
 
 		elk: {
-			'elk.algorithm': 'layered',
-			'elk.direction': 'RIGHT',
+			...layeredOptions(params, false),
 			// Process child-to-external edges (for example local kubeconfig → cluster)
 			// in the same run so compound parents receive meaningful ordering.
 			'org.eclipse.elk.hierarchyHandling': 'INCLUDE_CHILDREN',
 			'elk.aspectRatio': String(params.aspectRatio),
-			'elk.layered.spacing.nodeNodeBetweenLayers': String(params.layerSpacing),
-			'elk.spacing.nodeNode': String(params.nodeSpacing),
 			'elk.layered.spacing.edgeNodeBetweenLayers': String(params.edgeNodeSpacing),
 			'elk.edgeRouting': 'SPLINES',
 			'elk.interactiveLayout': 'true',
@@ -187,10 +205,7 @@ export function createElkLayout(
 				// A single layered hierarchy is required for edges that cross compound
 				// boundaries. Mixing stress sub-layouts with INCLUDE_CHILDREN makes ELK
 				// treat child and external endpoints as belonging to different runs.
-				opts['elk.algorithm'] = 'layered';
-				opts['elk.direction'] = 'RIGHT';
-				opts['elk.spacing.nodeNode'] = '18';
-				opts['elk.layered.spacing.nodeNodeBetweenLayers'] = String(params.compoundEdgeLength);
+				Object.assign(opts, layeredOptions(params, true));
 				opts['elk.padding'] = compoundPad;
 			}
 

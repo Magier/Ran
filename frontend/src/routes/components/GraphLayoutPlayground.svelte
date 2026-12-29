@@ -11,7 +11,6 @@
 	let { params = $bindable(), onRelayout }: Props = $props();
 
 	let panelOpen = $state(false);
-	let debounceTimer: ReturnType<typeof setTimeout> | null = null;
 
 	type Slider = {
 		key: keyof LayoutParams;
@@ -28,19 +27,20 @@
 	};
 
 	const spacingSliders: Slider[] = [
-		{ key: 'layerSpacing', label: 'Layer spacing', min: 0, max: 400, step: 5, unit: 'px' },
-		{ key: 'nodeSpacing', label: 'Node spacing', min: 0, max: 150, step: 5, unit: 'px' },
-		{ key: 'edgeNodeSpacing', label: 'Edge-node spacing', min: 0, max: 150, step: 5, unit: 'px' },
+		{ key: 'layerSpacing', label: 'Layer spacing', min: 0, max: 400, step: 1, unit: 'px' },
+		{ key: 'nodeSpacing', label: 'Node spacing', min: 0, max: 150, step: 1, unit: 'px' },
+		{ key: 'edgeNodeSpacing', label: 'Edge-node spacing', min: 0, max: 150, step: 1, unit: 'px' },
 		{ key: 'aspectRatio', label: 'Aspect ratio', min: 0, max: 5, step: 0.1, unit: '' }
 	];
 
 	const compoundSliders: Slider[] = [
-		{ key: 'compoundEdgeLength', label: 'Edge length', min: 0, max: 200, step: 5, unit: 'px' },
-		{ key: 'compoundPadding', label: 'Padding', min: 0, max: 60, step: 5, unit: 'px' },
-		{ key: 'stressIterations', label: 'Iterations', min: 0, max: 1000, step: 10, unit: '' }
+		{ key: 'compoundLayerSpacing', label: 'Layer spacing', min: 0, max: 200, step: 1, unit: 'px' },
+		{ key: 'compoundPadding', label: 'Padding', min: 0, max: 60, step: 1, unit: 'px' },
+		{ key: 'compoundNodeSpacing', label: 'Node spacing', min: 0, max: 150, step: 1, unit: 'px' }
 	];
 
-	const animSliders: Slider[] = [
+	const viewSliders: Slider[] = [
+		{ key: 'viewportPadding', label: 'Viewport margin', min: 0, max: 100, step: 1, unit: 'px' },
 		{ key: 'animationDuration', label: 'Duration', min: 0, max: 2000, step: 50, unit: 'ms' }
 	];
 
@@ -66,14 +66,8 @@
 		]
 	};
 
-	function onChange() {
-		if (debounceTimer) clearTimeout(debounceTimer);
-		debounceTimer = setTimeout(() => onRelayout(), 400);
-	}
-
 	function reset() {
 		params = { ...DEFAULT_LAYOUT_PARAMS };
-		onChange();
 	}
 </script>
 
@@ -114,6 +108,13 @@
 			</div>
 
 			<div class="space-y-5 p-4">
+				<section class="space-y-2 text-xs">
+					<p>Layer and node spacing apply to new nodes. Existing nodes stay in place.</p>
+					<p>Reorganize runs ELK with all settings and fits the graph to the view.</p>
+					<button class="btn preset-filled-primary-500 w-full" onclick={onRelayout}
+						>Reorganize graph</button
+					>
+				</section>
 				<!-- Strategies -->
 				<section>
 					<p class="text-surface-400-600 mb-2 text-[10px] tracking-widest uppercase">Strategies</p>
@@ -125,7 +126,6 @@
 							<select
 								id="layout-{String(d.key)}"
 								bind:value={params[d.key]}
-								onchange={onChange}
 								class="bg-surface-100-900 border-surface-300-700 text-surface-700-300 w-full cursor-pointer rounded border px-2 py-1 text-xs"
 							>
 								{#each d.options as opt (opt.value)}
@@ -154,7 +154,6 @@
 								max={s.max}
 								step={s.step}
 								bind:value={params[s.key]}
-								oninput={onChange}
 								class="bg-surface-300-700 accent-primary-500 h-1 w-full cursor-pointer appearance-none rounded-full"
 							/>
 							<div class="text-surface-400-600 mt-0.5 flex justify-between text-[10px]">
@@ -167,7 +166,7 @@
 				<!-- Compound / cluster -->
 				<section>
 					<p class="text-surface-400-600 mb-2 text-[10px] tracking-widest uppercase">
-						Cluster (stress)
+						Compound nodes
 					</p>
 					{#each compoundSliders as s (s.key)}
 						<div class="mb-3">
@@ -182,7 +181,6 @@
 								max={s.max}
 								step={s.step}
 								bind:value={params[s.key]}
-								oninput={onChange}
 								class="bg-surface-300-700 accent-primary-500 h-1 w-full cursor-pointer appearance-none rounded-full"
 							/>
 							<div class="text-surface-400-600 mt-0.5 flex justify-between text-[10px]">
@@ -194,8 +192,10 @@
 
 				<!-- Animation -->
 				<section>
-					<p class="text-surface-400-600 mb-2 text-[10px] tracking-widest uppercase">Animation</p>
-					{#each animSliders as s (s.key)}
+					<p class="text-surface-400-600 mb-2 text-[10px] tracking-widest uppercase">
+						View and animation
+					</p>
+					{#each viewSliders as s (s.key)}
 						<div class="mb-3">
 							<div class="mb-1 flex items-baseline justify-between">
 								<label for="layout-{s.key}" class="text-surface-500-400 text-xs">{s.label}</label>
@@ -208,7 +208,6 @@
 								max={s.max}
 								step={s.step}
 								bind:value={params[s.key]}
-								oninput={onChange}
 								class="bg-surface-300-700 accent-primary-500 h-1 w-full cursor-pointer appearance-none rounded-full"
 							/>
 							<div class="text-surface-400-600 mt-0.5 flex justify-between text-[10px]">

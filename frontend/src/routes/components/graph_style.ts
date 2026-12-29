@@ -1,3 +1,4 @@
+import { COLLAPSED_NODE_CLASS } from './graph_compounds';
 import type cytoscape from 'cytoscape';
 import { WORKLOAD_KINDS } from './workload_compounds';
 
@@ -113,6 +114,7 @@ export function getGraphStyle(isDark: boolean = false): GraphStylesheetBlock[] {
 				'text-valign': 'bottom',
 				'text-wrap': 'wrap',
 				'text-max-width': '80',
+				'text-overflow-wrap': 'anywhere',
 				'text-margin-y': '5px'
 			}
 		},
@@ -509,11 +511,14 @@ const redTintSvg =
 		'<svg xmlns="http://www.w3.org/2000/svg" width="100" height="100"><rect width="100%" height="100%" fill="red" fill-opacity="0.4"/></svg>'
 	);
 
-export function applyCompromisedStyle(cy: cytoscape.Core) {
-	cy.nodes().forEach((n) => {
+export function applyCompromisedStyle(
+	cy: cytoscape.Core,
+	nodes: cytoscape.NodeCollection = cy.nodes()
+) {
+	nodes.forEach((n) => {
 		const shouldTint =
 			Boolean(n.data('compromised')) ||
-			(n.hasClass('cy-expand-collapse-collapsed-node') && Boolean(n.data('containsCompromised')));
+			(n.hasClass(COLLAPSED_NODE_CLASS) && Boolean(n.data('containsCompromised')));
 		const currentImages = String(n.style('background-image'))
 			.split(/\s+/)
 			.filter((image) => image && image !== 'none' && image !== redTintSvg);
