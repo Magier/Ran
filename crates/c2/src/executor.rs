@@ -2044,11 +2044,12 @@ fn redirector_forward_spec(remote_port: u16, listener_port: u16) -> String {
     format!("{remote_port}:127.0.0.1:{listener_port}")
 }
 
-/// The line `labctl port-forward` prints once the tunnel is actually carrying
-/// traffic. Waiting for it is the difference between "the process started" and
-/// "the port is open": labctl has to reach the Labs API and open a WebSocket
-/// first, which takes well over a second on a cold playground.
-const TUNNEL_READY_MARKER: &str = "Keeping port forwarding running";
+/// The first line `labctl port-forward` prints after the tunnel can carry
+/// traffic. The later "Keeping port forwarding running" banner is only status
+/// output, and can arrive several seconds after the forwarded port is usable.
+/// Waiting for the forwarding line distinguishes a running process from a port
+/// that labctl has actually opened without delaying action completion.
+const TUNNEL_READY_MARKER: &str = "Forwarding ";
 
 /// How long to wait for [`TUNNEL_READY_MARKER`] before giving up on hearing it.
 const TUNNEL_READY_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(10);
@@ -3841,20 +3842,25 @@ mod tests {
         assert!(matches!(startup, TunnelStartup::AlreadyAttached));
     }
 
-    /// The readiness line is what separates "process running" from "port open" -
-    /// labctl has to reach the Labs API and open a WebSocket before either is true.
+    /// The forwarding line is emitted when the port becomes usable. The later
+    /// status banner must not hold the action open.
     #[tokio::test]
     async fn a_tunnel_is_ready_once_labctl_says_it_is_forwarding() {
         let mut child = fake_tunnel(
             "echo 'time=... level=INFO msg=\"Forwarding 0.0.0.0:1337\"'; \
+             sleep 2; \
              echo 'Keeping port forwarding running. Press Ctrl+C to stop.'; \
              sleep 60",
         );
         let mut lines = drain_child_output(&mut child, "play1/1337".to_string());
 
-        let startup = await_tunnel_ready(&mut child, &mut lines, Duration::from_secs(5))
-            .await
-            .expect("a tunnel that announces itself is up");
+        let startup = tokio::time::timeout(
+            Duration::from_millis(500),
+            await_tunnel_ready(&mut child, &mut lines, Duration::from_secs(5)),
+        )
+        .await
+        .expect("readiness must not wait for labctl's later status banner")
+        .expect("a tunnel that announces forwarding is up");
         assert!(matches!(startup, TunnelStartup::Ready));
 
         let _ = child.kill().await;
@@ -3891,7 +3897,7 @@ mod tests {
                echo 'connection from 10.0.0.1 dialing local target 127.0.0.1:4444'; \
                i=$((i+1)); \
              done; \
-             echo 'Keeping port forwarding running. Press Ctrl+C to stop.'; \
+             echo 'time=... level=INFO msg=\"Forwarding 0.0.0.0:1337\"'; \
              sleep 60",
         );
         let mut lines = drain_child_output(&mut child, "play1/1337".to_string());
