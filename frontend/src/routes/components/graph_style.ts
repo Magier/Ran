@@ -94,10 +94,17 @@ export type GraphStylesheetBlock = {
 export function getGraphStyle(isDark: boolean = false): GraphStylesheetBlock[] {
 	// Cytoscape does not accept the Mona theme's native oklch() color value.
 	const primary = '#600FED';
+	const primary300 = '#b48ceb'; // Mona primary-300 converted from OKLCH to sRGB.
 	const textColor = isDark ? 'white' : 'black';
 	const selectedTextColor = textColor;
 
 	const graph_style = [
+		{
+			selector: 'node, edge',
+			style: { 'underlay-color': isDark ? primary300 : primary, 'underlay-padding': 0 }
+		},
+		{ selector: 'node:childless', style: { 'underlay-shape': 'ellipse' } },
+
 		{
 			selector: 'node',
 			style: {
@@ -368,6 +375,7 @@ export function getGraphStyle(isDark: boolean = false): GraphStylesheetBlock[] {
 		{
 			selector: 'edge',
 			style: {
+				'underlay-padding': 2,
 				'curve-style': 'bezier',
 				// 'curve-style': 'taxi',
 				'edge-text-rotation': 'autorotate',

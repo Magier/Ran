@@ -23,6 +23,7 @@
 	} from './graph_edges';
 	import type { CyEdge } from './graph_edges';
 	import { prepareCompounds, COLLAPSED_NODES } from './graph_compounds';
+	import { graphMotion } from './graph_motion';
 	import { reconcileGraph } from './graph_reconciliation';
 	import type { CyNode, Pos, PosMap } from './graph_nodes';
 	import {
@@ -134,6 +135,7 @@
 	// Versioned because workload compounds now default to collapsed even with one pod.
 	const COLLAPSED_KEY = '_collapsedNodesV2';
 
+	let motion: ReturnType<typeof graphMotion> | undefined;
 	let previousNodeIds: Set<string> = new Set();
 	let previousParents = new Map<string, string | undefined>();
 	let previousWorkloadCompoundIds: Set<string> = new Set();
@@ -149,6 +151,7 @@
 
 	function runElkLayout() {
 		if (!cy || cy.nodes().empty() || activeLayout) return;
+		motion?.finish();
 		const params = untrack(() => ({ ...layoutParams }));
 		const fixed = fixedPositionsForLayout(cy, manualPositions);
 		const layout = elementsForGraphLayout(cy).layout(createElkLayout(positions, params, fixed));
@@ -251,6 +254,7 @@
 			zoom,
 			wheelSensitivity: 0.1
 		});
+		motion = graphMotion(cy);
 		if (prevPan) {
 			cy.pan(prevPan);
 		}
@@ -340,6 +344,7 @@
 	});
 
 	onDestroy(() => {
+		motion?.destroy();
 		activeLayout = undefined;
 		saveGraphLayout();
 		graphResizeObserver?.disconnect();
@@ -366,6 +371,7 @@
 			positions = {};
 			manualPositions = {};
 			activeLayout = undefined;
+			motion?.finish();
 			previousNodeIds.clear();
 			previousParents.clear();
 			previousWorkloadCompoundIds.clear();
@@ -419,6 +425,8 @@
 						}
 					}
 					layoutPending = false;
+					// Aliases must inherit the destination, never an in-flight position.
+					if (hasNewNodes) motion?.settle();
 					const focusedId = untrack(() => selectedObjectId);
 					const { stable, aliasesBySource, renamed, inherited, pins } = inheritAliasPositions(
 						cy,
@@ -431,6 +439,10 @@
 					);
 					const selection = aliasesBySource.get(focusedId);
 					Object.assign(positions, inherited);
+					// Freeze the settled origins, including aliases, before compound expansion
+					// or reconciliation can change coordinates and before saving destinations.
+					const previousPositions =
+						hasNewNodes && !initial ? structuredClone(positions) : undefined;
 					Object.assign(manualPositions, pins);
 					let positionsChanged = renamed.size > 0;
 					Object.keys(positions).forEach((id) => {
@@ -467,7 +479,7 @@
 					}
 					const { parents, collapse, reveal } = compounds;
 					if (compounds.changed) saveCollapsedNodes();
-					const { changed, topology, workloads } = reconcileGraph(cy, graph, positions);
+					const { changed, topology, workloads, newEdges } = reconcileGraph(cy, graph, positions);
 					applyCompromisedStyle(cy, changed);
 					if (initial && browser && sessionStorage.getItem(COLLAPSED_KEY) !== null) {
 						try {
@@ -492,6 +504,7 @@
 							applyEdgeTypeFilters(cy, hiddenEdgeTypes);
 						});
 					}
+
 					if (initial) runElkLayout();
 					else if (hasNewNodes || hasFewerNodes || topology) {
 						if (hasNewNodes)
@@ -501,8 +514,11 @@
 								untrack(() => ({ ...layoutParams })),
 								manualPositions
 							);
+						else motion?.settle();
 						savePositions();
 					}
+					if (!initial && (changed.nonempty() || newEdges.length))
+						motion?.play(previousPositions, stable, changed, newEdges);
 					previousNodeIds = currentNodeIds;
 					previousParents = parents;
 					previousWorkloadCompoundIds = workloads;

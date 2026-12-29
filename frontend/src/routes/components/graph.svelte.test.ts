@@ -37,7 +37,7 @@ function snapshot(id: string, parent?: string) {
 	});
 	const nodes = [node(id, 'Pod', parent)];
 	if (id !== 'pod') nodes.push(node('svc', 'Service'));
-	if (parent) nodes.push(node(parent, 'Namespace'));
+	if (parent) nodes.push(node(parent, 'Namespace'), node('account', 'ServiceAccount', parent));
 	return {
 		nodes,
 		edges: id === 'pod' ? [] : [{ id: 'ref', sourceId: id, targetId: 'svc', name: 'references' }]
@@ -75,4 +75,11 @@ it('keeps the selected pod in place through discovery and namespace reassignment
 		expect(cy.nodes(':selected').map((n) => n.id())).toEqual([to]);
 	}
 	expect(cy.$id('resolved').parent().first().id()).toBe('demo');
+	// A new child starts at the known pod while storage already holds the
+	// final coordinates. Interrupting the animation must restore that target.
+	const destination = JSON.parse(sessionStorage.getItem('nodePositions')!).account;
+	expect(destination).not.toEqual(start);
+	expect(cy.$id('account').position()).toEqual(start);
+	cy.$id('resolved').emit('grab');
+	expect(cy.$id('account').position()).toEqual(destination);
 });
