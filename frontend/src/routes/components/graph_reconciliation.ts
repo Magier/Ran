@@ -59,6 +59,7 @@ export function reconcileGraph(cy: cytoscape.Core, graph: Graph, positions: PosM
 	const ids = new Set(visible.map((n) => n.id));
 	const changed = cy.collection();
 	const added = new Set<string>();
+	const newEdges: string[] = [];
 	const rebuild = new Set<string>();
 	let topology = false;
 
@@ -91,8 +92,10 @@ export function reconcileGraph(cy: cytoscape.Core, graph: Graph, positions: PosM
 		return replace;
 	});
 	for (const { data } of edges.values()) {
-		if (cy.$id(data.id).empty() || removed.getElementById(data.id).nonempty())
-			touch(data.source, data.target);
+		// A replaced edge may simply follow an alias to its new endpoint.
+		const fresh = cy.$id(data.id).empty();
+		if (fresh) newEdges.push(data.id);
+		if (fresh || removed.getElementById(data.id).nonempty()) touch(data.source, data.target);
 	}
 	for (const id of rebuild) restoreConsolidatedEdges(cy, cy.$id(id));
 	removed.remove();
@@ -138,5 +141,5 @@ export function reconcileGraph(cy: cytoscape.Core, graph: Graph, positions: PosM
 		const node = cy.$id(id);
 		if (node.nonempty()) consolidateCollapsedEdges(cy, node);
 	}
-	return { changed: changed.nodes(), added, topology, workloads };
+	return { changed: changed.nodes(), added, newEdges, topology, workloads };
 }

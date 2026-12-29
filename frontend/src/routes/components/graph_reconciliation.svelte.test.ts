@@ -27,6 +27,14 @@ function fixture() {
 	return { cy, graph, refresh, events };
 }
 describe('live graph reconciliation', () => {
+	it('distinguishes new relations from edges following a changed endpoint', () => {
+		const { cy, graph, refresh } = fixture();
+		graph.edges[0].sourceId = 'd';
+		graph.edges.push({ id: 'fresh', sourceId: 'a', targetId: 'd', name: 'uses' });
+		expect(refresh().newEdges).toEqual(['fresh']);
+		expect(refresh().newEdges).toEqual([]);
+		cy.destroy();
+	});
 	it('issues no writes for identical data and updates only changed fields', () => {
 		const { cy, graph, refresh, events } = fixture();
 		cy.$id('outside').select();
@@ -61,13 +69,17 @@ describe('live graph reconciliation', () => {
 			{ id: 'f', name: 'owns', sourceId: 'b', targetId: 'outside' },
 			{ id: 'internal', name: 'owns', sourceId: 'a', targetId: 'b' }
 		);
-		refresh();
+		expect(refresh().newEdges).toEqual(['f']);
 		expect(cy.nodes().length).toBe(2);
 		expect(cy.$id('internal').empty()).toBe(true);
 		expect(cy.edges(':visible').map((e) => e.id())).toEqual(['meta-d-to-outside']);
 		events.length = 0;
-		refresh();
+		expect(refresh().newEdges).toEqual([]);
 		expect(events).toEqual([]);
+		// A label change rebuilds the visible meta-edge without discovering a relation.
+		graph.edges[1].name = 'references';
+		expect(refresh().newEdges).toEqual([]);
+		expect(cy.edges(':visible').map((e) => e.id())).toEqual(['meta-d-to-outside']);
 		graph.edges.shift();
 		refresh();
 		expect(cy.edges(':visible').map((e) => e.id())).toEqual(['f']);
