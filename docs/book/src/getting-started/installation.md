@@ -36,19 +36,10 @@ Run against your local kubeconfig:
 ```sh
 docker run --rm -it \
   -v ~/.kube:/root/.kube:ro \
-  -p 8080:8080 \
-  ghcr.io/magier/ran:latest emulate --port 8080
+  -p 127.0.0.1:8080:8080 \
+  ghcr.io/magier/ran:latest emulate --host 0.0.0.0 --port 8080
 ```
 
 Then open `http://localhost:8080`.
 
-## Build from source
-
-**Prerequisites:** Go 1.24+, Node.js 20+, pnpm
-
-```sh
-git clone https://github.com/magier/ran.git
-cd ran
-make build
-./dist/ran --version
-```
+For a local development build, see [Building Ran from source](../development/build.md).
