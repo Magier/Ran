@@ -455,6 +455,33 @@ procedures:
     assert_eq!(failed["success"], false);
     assert!(!failed["fail_reason"].as_str().unwrap().is_empty());
 
+    assert_eq!(failed["parseAudits"], json!([]));
+    let history: Vec<Value> = human
+        .get(format!("{base}/api/execution-records"))
+        .send()
+        .await
+        .unwrap()
+        .error_for_status()
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(
+        history.iter().find(|entry| entry["id"] == failed_id),
+        Some(&failed)
+    );
+
+    let missing = human
+        .get(format!("{base}/api/execution-records/unknown-record"))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(missing.status(), 404);
+    assert_eq!(
+        missing.json::<Value>().await.unwrap()["error"],
+        "execution record 'unknown-record' not found"
+    );
+
     while campaign_events.try_recv().is_ok() {}
     let plan = human.post(format!("{base}/api/plans"))
         .header("x-ran-participant-id", planner_id)

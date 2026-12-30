@@ -361,16 +361,13 @@ impl<S: ApiService> RanMcpHandler<S> {
         let deadline = Instant::now() + Duration::from_secs(timeout_seconds + 5);
 
         loop {
-            let campaign = self.api.get_campaign().await.map_err(api_err)?;
-            if let Some(record) = campaign
-                .get_execution_records()
-                .iter()
-                .find(|r| r.id == cmd_id)
+            if let Some((record, audits)) = self
+                .api
+                .with_campaign(|campaign| campaign.audited_execution_record(&cmd_id))
+                .map_err(api_err)?
             {
-                let parse_audits: Vec<_> = campaign
-                    .get_parse_audits()
+                let parse_audits: Vec<_> = audits
                     .iter()
-                    .filter(|a| a.cmd_id == record.id)
                     .map(|a| {
                         json!({
                             "effect_id": a.effect_id,

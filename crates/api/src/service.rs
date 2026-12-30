@@ -18,7 +18,14 @@ pub trait ApiService: Clone + Send + Sync + 'static {
         cmd: campaign::ExecuteActionRequest,
     ) -> Result<campaign::ExecuteActionResult, ApiError>;
 
-    async fn get_campaign(&self) -> Result<campaign::Campaign, ApiError>;
+    async fn get_campaign(&self) -> Result<campaign::Campaign, ApiError> {
+        self.with_campaign(Clone::clone)
+    }
+
+    /// Read a consistent view under the campaign lock. Return owned data and keep the callback brief.
+    /// Avoid calling service methods that reacquire the campaign lock from the callback:
+    /// even a nested read can deadlock when a writer is queued.
+    fn with_campaign<T>(&self, read: impl FnOnce(&campaign::Campaign) -> T) -> Result<T, ApiError>;
 
     /// Safe startup-time configuration used by the web UI.
     fn ui_config(&self) -> UiConfig;
