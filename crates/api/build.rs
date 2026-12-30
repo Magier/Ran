@@ -93,6 +93,7 @@ fn main() -> Result<()> {
         "ViewerLeftSseData",
         "ArmoryLoadedSseData",
         "FactsChangedSseData",
+        "EntityDisplayNameChangedSseData",
         "EntityMergedSseData",
         "ParseAuditedSseData",
         "TtpDispatchedSseData",

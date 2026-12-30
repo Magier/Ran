@@ -52,4 +52,5 @@
 
 # Development
 
+- [Building Ran from source](development/build.md)
 - [Debugging the MCP Server with MCP Inspector](development/mcp-inspector.md)

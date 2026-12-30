@@ -1,3 +1,4 @@
+import { COLLAPSED_NODE_CLASS } from './graph_compounds';
 import { describe, expect, it } from 'vitest';
 import cytoscape from 'cytoscape';
 
@@ -146,7 +147,7 @@ describe('getK8sCredentialIcon', () => {
 				'background-image'
 			).value;
 
-		deployment.addClass('cy-expand-collapse-collapsed-node');
+		deployment.addClass(COLLAPSED_NODE_CLASS);
 		cy.getElementById('pod').remove();
 		cy.batch(() => {
 			for (let i = 0; i < 5; i++) applyCompromisedStyle(cy);
@@ -160,14 +161,14 @@ describe('getK8sCredentialIcon', () => {
 		expect(imageLayers()).toEqual(['/k8s/deploy.svg', tint]);
 
 		cy.add({ data: { id: 'pod', name: 'pod', kind: 'Pod', parent: 'deployment' } });
-		deployment.removeClass('cy-expand-collapse-collapsed-node');
+		deployment.removeClass(COLLAPSED_NODE_CLASS);
 		cy.batch(() => {
 			for (let i = 0; i < 5; i++) applyCompromisedStyle(cy);
 		});
 		expect(imageLayers()).toHaveLength(1);
 		expect(imageLayers()[0]).toMatch(/^data:image\/svg\+xml,/);
 
-		deployment.addClass('cy-expand-collapse-collapsed-node');
+		deployment.addClass(COLLAPSED_NODE_CLASS);
 		cy.getElementById('pod').remove();
 		cy.batch(() => {
 			for (let i = 0; i < 5; i++) applyCompromisedStyle(cy);

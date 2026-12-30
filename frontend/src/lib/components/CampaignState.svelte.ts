@@ -19,6 +19,7 @@ import { DEFAULT_NAMESPACE_UI_CONFIG } from '#lib/namespace_filter.js';
 export type Entity = {
 	id: string;
 	name: string;
+	displayName?: string;
 	kind?: string;
 	namespace?: string;
 	accessLevel?: { User: number; Level: number } | string;
@@ -104,6 +105,7 @@ const LIVE_OUTPUT_LIMIT = 1024 * 1024;
 export class CampaignState {
 	campaignId: number = $state(0);
 	entities = $state<Entity[]>([]);
+	entityAliases = $state.raw<State['entityAliases']>({});
 	relations = $state<Map<string, Relation>>(new Map());
 	namespaces = $state<Entity[]>([]);
 	pods = $state<Entity[]>([]);
@@ -126,6 +128,7 @@ export class CampaignState {
 	private initPromise: Promise<void> | null = null;
 	private hasConnectedToBackend = false;
 	private snapshotReady = $state(false);
+	private pendingSnapshotLabels?: Map<string, string>;
 
 	init(): Promise<void> {
 		if (this.initPromise) return this.initPromise;
@@ -153,6 +156,10 @@ export class CampaignState {
 		);
 		this.api.on('viewer-left', (data) => timeline.viewerLeft(data, isOwnViewerId(data.viewerId)));
 		this.api.on('facts-changed', () => this.#queueLiveRefresh());
+		this.api.on('entity-display-name-changed', ({ entityId, displayName }) => {
+			this.pendingSnapshotLabels?.set(entityId, displayName);
+			this.#applyDisplayName(entityId, displayName);
+		});
 		this.api.on('parse-audited', (data) => {
 			const audits = data.audits;
 			if (audits.length === 0) {
@@ -247,18 +254,24 @@ export class CampaignState {
 			})
 			.catch((err) => console.warn('Failed to load armory', err));
 
-		const [graph, state] = await this.#fetchSnapshot();
-		this.#installSnapshot(graph, state);
+		await this.#loadSnapshot();
 	}
 
-	async #fetchSnapshot(): Promise<[Graph, State]> {
-		return Promise.all([this.api.GetGraph(), this.api.GetCampaignState()]);
-	}
-
-	#installSnapshot(graph: Graph, state: State): void {
-		this.graph = graph;
-		this.#setState(state);
-		this.snapshotReady = true;
+	async #loadSnapshot(): Promise<void> {
+		// A rename can arrive while either half of the snapshot is still loading.
+		const updates = new Map<string, string>();
+		this.pendingSnapshotLabels = updates;
+		try {
+			const [graph, state] = await Promise.all([this.api.GetGraph(), this.api.GetCampaignState()]);
+			if (this.pendingSnapshotLabels !== updates) return;
+			this.graph = graph;
+			this.#setState(state);
+			for (const [id, label] of updates) this.#applyDisplayName(id, label);
+			this.snapshotReady = true;
+			if (this.liveRefreshQueued) this.#queueLiveRefresh();
+		} finally {
+			if (this.pendingSnapshotLabels === updates) this.pendingSnapshotLabels = undefined;
+		}
 	}
 
 	private async restoreLiveExecutionOutput(): Promise<void> {
@@ -368,14 +381,16 @@ export class CampaignState {
 	}
 
 	reset() {
+		this.pendingSnapshotLabels = undefined;
 		this.snapshotReady = false;
 		this.entities = [];
+		this.entityAliases = {};
 		this.namespaces = [];
 		this.pods = [];
 		this.serviceAccounts = [];
 		this.campaignId += 1; // Increment campaign ID, to trigger changes based on new campaign
 		this.api.ResetCampaign().then(() => {
-			this.#fetchSnapshot().then(([graph, state]) => this.#installSnapshot(graph, state));
+			void this.#loadSnapshot();
 		});
 	}
 
@@ -389,8 +404,7 @@ export class CampaignState {
 		// this reset-campaign handler keeps the state and timeline refresh together.
 		timeline.clear();
 		this.executionOutputs = new Map();
-		const [graph, state] = await this.#fetchSnapshot();
-		this.#installSnapshot(graph, state);
+		await this.#loadSnapshot();
 	}
 
 	/**
@@ -401,12 +415,27 @@ export class CampaignState {
 	 */
 	#queueLiveRefresh(): void {
 		this.liveRefreshQueued = true;
-		if (this.liveRefreshTimer !== undefined || this.liveRefreshInFlight) return;
+		if (!this.snapshotReady || this.liveRefreshTimer !== undefined || this.liveRefreshInFlight)
+			return;
 
 		this.liveRefreshTimer = setTimeout(() => {
 			this.liveRefreshTimer = undefined;
 			void this.#refreshLiveState();
 		}, 50);
+	}
+
+	#applyDisplayName(entityId: string, displayName: string): void {
+		for (const entities of [this.entities, this.namespaces, this.pods, this.serviceAccounts]) {
+			const entity = entities.find((entry) => entry.id === entityId);
+			if (entity) entity.displayName = displayName;
+		}
+		for (const node of this.graph.nodes) {
+			if (node.entityId === entityId) node.displayName = displayName;
+		}
+	}
+
+	async renameEntity(entityId: string, displayName: string): Promise<void> {
+		await this.api.SetEntityDisplayName(entityId, displayName);
 	}
 
 	async #refreshLiveState(): Promise<void> {
@@ -419,8 +448,7 @@ export class CampaignState {
 				const eventId = ++this.factsChangedCounter;
 				const stateCallId = ++this.getCampaignStateCounter;
 				try {
-					const [graph, state] = await this.#fetchSnapshot();
-					this.#installSnapshot(graph, state);
+					await this.#loadSnapshot();
 				} catch (err) {
 					console.error(
 						`Live campaign refresh failed [Event ${eventId}->Call ${stateCallId}]:`,
@@ -468,6 +496,7 @@ export class CampaignState {
 		}
 
 		this.entities = entities;
+		this.entityAliases = state.entityAliases ?? {};
 		this.namespaces = namespaces;
 		this.pods = pods;
 		this.serviceAccounts = serviceAccounts;

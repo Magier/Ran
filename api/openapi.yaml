@@ -8,6 +8,39 @@ servers:
     description: Development server
 
 paths:
+  /api/entities/display-name:
+    put:
+      operationId: setEntityDisplayName
+      summary: Set a display label without changing the entity ID or discovered name
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [entityId, displayName]
+              properties:
+                entityId:
+                  type: string
+                  minLength: 1
+                displayName:
+                  type: string
+                  description: After trimming whitespace, must be 1 to 128 Unicode characters. Control characters are not allowed anywhere.
+      responses:
+        '204':
+          description: Display name saved
+        '400':
+          description: Invalid entity ID, display name, or request body
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          description: Unknown campaign entity
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
   /api/participants:
     get:
       operationId: listParticipants
@@ -765,6 +798,7 @@ components:
         - $ref: '#/components/schemas/ViewerLeftSseEvent'
         - $ref: '#/components/schemas/ArmoryLoadedSseEvent'
         - $ref: '#/components/schemas/FactsChangedSseEvent'
+        - $ref: '#/components/schemas/EntityDisplayNameChangedSseEvent'
         - $ref: '#/components/schemas/EntityMergedSseEvent'
         - $ref: '#/components/schemas/ParseAuditedSseEvent'
         - $ref: '#/components/schemas/TtpDispatchedSseEvent'
@@ -876,6 +910,25 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/ExecutionRelation'
+
+    EntityDisplayNameChangedSseEvent:
+      type: object
+      required: [type, data]
+      properties:
+        type:
+          type: string
+          enum: [entity-display-name-changed]
+        data:
+          $ref: '#/components/schemas/EntityDisplayNameChangedSseData'
+    EntityDisplayNameChangedSseData:
+      type: object
+      required: [entityId, displayName]
+      properties:
+        entityId:
+          type: string
+          description: Canonical ID of the renamed entity.
+        displayName:
+          type: string
 
     EntityMergedSseEvent:
       type: object
@@ -1327,6 +1380,9 @@ components:
           type: string
         name:
           type: string
+        displayName:
+          type: string
+          description: Optional user-supplied label for this entity.
         kind:
           type: string
         parent:
@@ -1437,6 +1493,9 @@ components:
                 description: Canonical entity ID accepted as a targetId.
               name:
                 type: string
+              displayName:
+                type: string
+                description: Optional user-supplied label for this entity.
               kind:
                 type: string
               binaries:

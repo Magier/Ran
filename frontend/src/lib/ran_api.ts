@@ -430,6 +430,15 @@ export class RanAPI {
 		return data;
 	}
 
+	async SetEntityDisplayName(entityId: string, displayName: string): Promise<void> {
+		const { response, error } = await this.restClient.PUT('/api/entities/display-name', {
+			body: { entityId, displayName }
+		});
+		if (!response.ok) {
+			throw new Error(error?.error || `Rename failed (${response.status})`);
+		}
+	}
+
 	async SaveScoringProfile(): Promise<ScoringProfile | null> {
 		const { data, error } = await this.restClient.POST('/api/scoring/profile/save');
 		if (error) {

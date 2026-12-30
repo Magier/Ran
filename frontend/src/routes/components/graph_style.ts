@@ -1,3 +1,4 @@
+import { COLLAPSED_NODE_CLASS } from './graph_compounds';
 import type cytoscape from 'cytoscape';
 import { WORKLOAD_KINDS } from './workload_compounds';
 
@@ -93,10 +94,17 @@ export type GraphStylesheetBlock = {
 export function getGraphStyle(isDark: boolean = false): GraphStylesheetBlock[] {
 	// Cytoscape does not accept the Mona theme's native oklch() color value.
 	const primary = '#600FED';
+	const primary300 = '#b48ceb'; // Mona primary-300 converted from OKLCH to sRGB.
 	const textColor = isDark ? 'white' : 'black';
 	const selectedTextColor = textColor;
 
 	const graph_style = [
+		{
+			selector: 'node, edge',
+			style: { 'underlay-color': isDark ? primary300 : primary, 'underlay-padding': 0 }
+		},
+		{ selector: 'node:childless', style: { 'underlay-shape': 'ellipse' } },
+
 		{
 			selector: 'node',
 			style: {
@@ -107,12 +115,13 @@ export function getGraphStyle(isDark: boolean = false): GraphStylesheetBlock[] {
 				'background-clip': 'none',
 				'background-opacity': 0,
 				// 'text-opacity': '0.4',
-				content: `data(name)`,
+				content: 'data(label)',
 				'font-size': '9',
 				// 'font-weight': 'bold',
 				'text-valign': 'bottom',
 				'text-wrap': 'wrap',
 				'text-max-width': '80',
+				'text-overflow-wrap': 'anywhere',
 				'text-margin-y': '5px'
 			}
 		},
@@ -366,6 +375,7 @@ export function getGraphStyle(isDark: boolean = false): GraphStylesheetBlock[] {
 		{
 			selector: 'edge',
 			style: {
+				'underlay-padding': 2,
 				'curve-style': 'bezier',
 				// 'curve-style': 'taxi',
 				'edge-text-rotation': 'autorotate',
@@ -509,11 +519,14 @@ const redTintSvg =
 		'<svg xmlns="http://www.w3.org/2000/svg" width="100" height="100"><rect width="100%" height="100%" fill="red" fill-opacity="0.4"/></svg>'
 	);
 
-export function applyCompromisedStyle(cy: cytoscape.Core) {
-	cy.nodes().forEach((n) => {
+export function applyCompromisedStyle(
+	cy: cytoscape.Core,
+	nodes: cytoscape.NodeCollection = cy.nodes()
+) {
+	nodes.forEach((n) => {
 		const shouldTint =
 			Boolean(n.data('compromised')) ||
-			(n.hasClass('cy-expand-collapse-collapsed-node') && Boolean(n.data('containsCompromised')));
+			(n.hasClass(COLLAPSED_NODE_CLASS) && Boolean(n.data('containsCompromised')));
 		const currentImages = String(n.style('background-image'))
 			.split(/\s+/)
 			.filter((image) => image && image !== 'none' && image !== redTintSvg);

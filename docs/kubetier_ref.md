@@ -29,3 +29,30 @@ not counted as support.
 | [externalIP service traffic interception](https://kubetier.com/escalation-externalip-intercept) | T1 | [IP/Service Spoofing (CVE-2020-8554)](<../armory/TTPs/Lateral%20Movement/mitm-cve-2020-8554.yaml>) | 🚧 | Creates a Service with attacker-selected `externalIPs`; the TTP is currently disabled. |
 
 Legend: ✅ executable coverage · ⚠️ partial or imprecise coverage · 🚧 implementation present but disabled.
+
+## RBAC assessments
+
+Ran uses an offline metadata snapshot of [KubeTier](https://kubetier.com/) to
+classify discovered Kubernetes permissions from T0 to T3. The UI links every
+assessment back to KubeTier and to the relevant Kubernetes documentation. Ran
+does not contact KubeTier at runtime.
+
+To show descriptions and escalation paths inline without redistributing that
+content, generate a private full catalog and reference it from `ran.yaml`:
+
+```sh
+cargo run -p kubetier --bin update_catalog -- --full --output kubetier.full.json
+```
+
+```yaml
+kubetier:
+  catalog: ./kubetier.full.json
+```
+
+Ran also maintains a small reviewed registry for product-specific permission
+assessments, including custom resources. These local assessments take
+precedence over KubeTier and are labelled as a Ran assessment in the UI.
+
+The public snapshot can be refreshed without `--full` using
+`crates/kubetier/data/catalog.json` as the output. See
+[THIRD_PARTY_NOTICES.md](../THIRD_PARTY_NOTICES.md) for attribution and content boundaries.

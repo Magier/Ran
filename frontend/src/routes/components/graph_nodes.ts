@@ -9,35 +9,18 @@ export type PosMap = Record<string, Pos>;
 export type CyNode = {
 	id: string;
 	label: string;
-	data: Node & { scenarioProvided: boolean };
+	data: Node & { label: string; scenarioProvided: boolean };
 	position?: Pos;
 };
 
-/**
- * Build the cytoscape element data for one graph node.
- *
- * The `{ ...n }` spread carries every field the backend sent, `parent`
- * included, so no field is written behind a guard. That matters because
- * cytoscape's `data(obj)` merges rather than replaces and the backend drops
- * optional fields once they go falsy (`skip_serializing_if = "Option::is_none"`),
- * so a guarded assignment can only ever latch a field on - the shape that
- * pinned session edges to the broken style in #80.
- *
- * Two fields are deliberately NOT given a spelled-out falsy default:
- *
- * - `compromised` / `isRunning`: the backend omits them only for kinds that
- *   never carry them and a node never changes kind, so neither can latch. The
- *   entity panel reads a missing key as "not applicable", so a spelled-out
- *   `false` would show `isRunning: false` on every Service.
- * - `parent`: it cannot latch through the merge, because cytoscape ignores a
- *   `parent` key handed to `data()` outright. Compound membership is structure,
- *   not data, so reparenting needs `syncNodeParent` instead.
- */
+/** Forward all API fields. Reconciliation clears omitted data keys and
+ * syncNodeParent handles structural changes separately. */
 export function toCyNode(n: Node, nodePos: PosMap): CyNode {
+	const label = n.displayName ?? n.name;
 	const cyNode: CyNode = {
 		id: n.id,
-		label: n.name,
-		data: { ...n, scenarioProvided: hasKnowledgeProvenance(n.provenance, 'scenario') }
+		label,
+		data: { ...n, label, scenarioProvided: hasKnowledgeProvenance(n.provenance, 'scenario') }
 	};
 
 	if (Object.hasOwn(nodePos, n.id)) {
@@ -110,28 +93,4 @@ export function preserveSurvivingDescendants(
 		if (node.nonempty()) node.move({ parent: null });
 	});
 	return [...preserved];
-}
-
-/**
- * Return the compound ancestors that must stay expanded after a compromised
- * node is reparented. A cluster identity merge can move a live foothold into a
- * previously collapsed cluster; immediately restoring that collapse makes the
- * connected pod appear to have vanished.
- */
-export function ancestorsToRevealAfterReparent(
-	cy: cytoscape.Core,
-	node: CyNode,
-	wasReparented: boolean
-): string[] {
-	if (!wasReparented || node.data.compromised !== true) return [];
-
-	const ancestors: string[] = [];
-	const element = cy.getElementById(node.data.id);
-	if (element.empty()) return [];
-	let current = element.first() as cytoscape.NodeSingular;
-	while (current.isChild()) {
-		current = current.parent().first();
-		ancestors.push(current.id());
-	}
-	return ancestors;
 }

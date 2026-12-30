@@ -17,28 +17,23 @@
 	import {
 		consolidateCollapsedEdges,
 		restoreConsolidatedEdges,
-		reconcileCollapsedEdges,
-		hideRedundantInformationalEdges,
+		applyNamespaceFilters,
 		applyEdgeTypeFilters,
-		elementsForGraphLayout,
-		toCyEdge,
-		COLLAPSED_EDGE_CLASS,
-		EDGE_FILTERED_CLASS
+		elementsForGraphLayout
 	} from './graph_edges';
 	import type { CyEdge } from './graph_edges';
-	import {
-		toCyNode,
-		syncNodeParent,
-		preserveSurvivingDescendants,
-		ancestorsToRevealAfterReparent
-	} from './graph_nodes';
+	import { prepareCompounds, COLLAPSED_NODES } from './graph_compounds';
+	import { graphMotion } from './graph_motion';
+	import { reconcileGraph } from './graph_reconciliation';
 	import type { CyNode, Pos, PosMap } from './graph_nodes';
 	import {
 		captureManualPosition,
+		inheritAliasPositions,
 		fixedPositionsForLayout,
 		restoreManualPositions
 	} from './graph_positions';
 	import { createElkLayout, isValidPosition, DEFAULT_LAYOUT_PARAMS } from './elk_layout';
+	import { placeNewNodes, resolveExpansion } from './graph_growth';
 	import type { LayoutParams } from './elk_layout';
 	import GraphLayoutPlayground from './GraphLayoutPlayground.svelte';
 	import type { Node, Edge } from '#lib/api/index.js';
@@ -46,7 +41,7 @@
 	import GraphNodeSelector from './graph_node_selector.svelte';
 	import GraphFilter from './graph_filter.svelte';
 	import C2Badges from './c2_badges.svelte';
-	import { workloadCompoundIds } from './workload_compounds';
+
 	import {
 		clearAllNamespaceFilters,
 		hiddenNamespaces as resolveHiddenNamespaces,
@@ -65,8 +60,6 @@
 		selectedObject?: Node | Edge | undefined;
 		onSessionAction?: (edge: Edge) => void;
 	};
-
-	type ExpansionSnapshot = { right: number; visibleNodeIds: string[] };
 
 	let {
 		class: className = '',
@@ -142,27 +135,38 @@
 	// Versioned because workload compounds now default to collapsed even with one pod.
 	const COLLAPSED_KEY = '_collapsedNodesV2';
 
+	let motion: ReturnType<typeof graphMotion> | undefined;
 	let previousNodeIds: Set<string> = new Set();
+	let previousParents = new Map<string, string | undefined>();
 	let previousWorkloadCompoundIds: Set<string> = new Set();
 	let layoutPending = false;
 	let layoutRetryVersion = $state(0);
 	let graphResizeObserver: ResizeObserver | undefined;
 	let layoutParams: LayoutParams = $state({ ...DEFAULT_LAYOUT_PARAMS });
-	const expansionSnapshots = new Map<string, ExpansionSnapshot>();
 	let isRestoringCollapsedState = false;
-	const EXPANSION_GUTTER = 32;
+
+	// ELK reads and writes live Cytoscape scratch data asynchronously. Defer
+	// reconciliation until it finishes so discoveries use the settled positions.
+	let activeLayout: cytoscape.Layouts | undefined;
 
 	function runElkLayout() {
-		if (!cy || cy.nodes().length === 0) return;
-		const currentPan = cy.pan();
-		const currentZoom = cy.zoom();
-		const l = elementsForGraphLayout(cy).layout(createElkLayout(positions, layoutParams));
-		l.one('layoutstop', () => {
-			cy.pan(currentPan);
-			cy.zoom(currentZoom);
+		if (!cy || cy.nodes().empty() || activeLayout) return;
+		motion?.finish();
+		const params = untrack(() => ({ ...layoutParams }));
+		const fixed = fixedPositionsForLayout(cy, manualPositions);
+		const layout = elementsForGraphLayout(cy).layout(createElkLayout(positions, params, fixed));
+		activeLayout = layout;
+		layout.one('layoutstop', () => {
+			if (activeLayout !== layout) return;
+			activeLayout = undefined;
+			restoreManualPositions(cy, manualPositions);
+			cy.fit(cy.nodes(':visible'), params.viewportPadding);
+			if (cy.zoom() > 2) cy.zoom(2);
+			cy.center(cy.nodes(':visible'));
 			savePositions();
+			if (layoutPending) layoutRetryVersion += 1;
 		});
-		l.run();
+		layout.run();
 	}
 
 	const theme: { isDark: boolean } = getContext('theme');
@@ -250,6 +254,7 @@
 			zoom,
 			wheelSensitivity: 0.1
 		});
+		motion = graphMotion(cy);
 		if (prevPan) {
 			cy.pan(prevPan);
 		}
@@ -286,7 +291,7 @@
 			api = null;
 		}
 
-		// Hand the API to the graph update effect (expand/re-collapse on update)
+		// Use the plugin for explicit toggles and initial collapse preferences.
 		expandCollapseApi = api;
 
 		cy.on('expandcollapse.aftercollapse', (event) => {
@@ -295,12 +300,31 @@
 		});
 
 		cy.on('expandcollapse.beforeexpand', (event) => {
-			if (!isRestoringCollapsedState) captureExpansionSnapshot(event.target);
+			// New children discovered while closed have no plugin coordinates.
+			const node = event.target;
+			positions[node.id()] = { ...node.position() };
 		});
 
 		cy.on('expandcollapse.afterexpand', (event) => {
-			handleAfterExpand(event.target);
-			if (!isRestoringCollapsedState) shiftNodesForExpansion(event.target);
+			restoreConsolidatedEdges(cy, event.target);
+			if (isRestoringCollapsedState) return;
+			// Restored children are the snapshot from collapse time. Bring them
+			// up to date before measuring or drawing the expanded subtree.
+			const { added } = reconcileGraph(cy, campaignState.graph, positions);
+			if (added.size) {
+				const previous = new Set(
+					cy
+						.nodes()
+						.map((n) => n.id())
+						.filter((id) => !added.has(id))
+				);
+				placeNewNodes(elementsForGraphLayout(cy), previous, layoutParams);
+			}
+			applyCompromisedStyle(cy);
+			applyNamespaceFilters(cy, hiddenNamespaces);
+			applyEdgeTypeFilters(cy, hiddenEdgeTypes);
+			resolveExpansion(event.target, layoutParams, manualPositions);
+			savePositions();
 			saveCollapsedNodes();
 		});
 
@@ -320,6 +344,8 @@
 	});
 
 	onDestroy(() => {
+		motion?.destroy();
+		activeLayout = undefined;
 		saveGraphLayout();
 		graphResizeObserver?.disconnect();
 		if (browser) {
@@ -344,12 +370,18 @@
 			sessionStorage.removeItem(COLLAPSED_KEY); // Don't clear FILTER_NS_KEY - preserve namespace filter across campaigns
 			positions = {};
 			manualPositions = {};
+			activeLayout = undefined;
+			motion?.finish();
 			previousNodeIds.clear();
+			previousParents.clear();
 			previousWorkloadCompoundIds.clear();
 			// Don't reset namespaceFilterOverrides - user preferences should persist
 		}
 		previousCampaignId = currentCampaignId;
 	});
+
+	// Keep identical filter results stable across status-only snapshots.
+	const namespaceFilterKey = $derived(JSON.stringify([...hiddenNamespaces].sort()));
 
 	// Persist only explicit user overrides. The configured policy remains the
 	// default for namespaces discovered after the graph first loads.
@@ -357,8 +389,12 @@
 		if (browser) {
 			sessionStorage.setItem(FILTER_NS_KEY, JSON.stringify(namespaceFilterOverrides));
 		}
+		void namespaceFilterKey;
 		if (cy) {
-			applyNamespaceFilters(cy, hiddenNamespaces);
+			applyNamespaceFilters(
+				cy,
+				untrack(() => hiddenNamespaces)
+			);
 		}
 	});
 
@@ -366,16 +402,49 @@
 		void layoutRetryVersion;
 		cy.invalidateDimensions();
 		const graph = campaignState.graph;
+		if (activeLayout) {
+			layoutPending = true;
+			return;
+		}
 
 		if (Object.keys(graph).length > 0) {
 			try {
 				if (graph.nodes === undefined) {
 					console.warn('Graph data is incomplete:', graph);
 				} else {
-					const currentWorkloadCompoundIds = workloadCompoundIds(graph.nodes);
 					// Clean up stale position entries before processing
 					const currentNodeIds = new Set(graph.nodes.map((n) => n.id));
-					let positionsChanged = false;
+					const initial = previousNodeIds.size === 0;
+					const hasNewNodes = graph.nodes.some((n) => !previousNodeIds.has(n.id));
+					const hasFewerNodes = previousNodeIds.size > currentNodeIds.size;
+					if (initial || hasNewNodes) {
+						const rect = graphContainer.getBoundingClientRect();
+						if (!rect.width || !rect.height) {
+							layoutPending = true;
+							return;
+						}
+					}
+					layoutPending = false;
+					// Aliases must inherit the destination, never an in-flight position.
+					if (hasNewNodes) motion?.settle();
+					const focusedId = untrack(() => selectedObjectId);
+					const { stable, aliasesBySource, renamed, inherited, pins } = inheritAliasPositions(
+						cy,
+						campaignState.entityAliases,
+						previousNodeIds,
+						currentNodeIds,
+						positions,
+						manualPositions,
+						focusedId
+					);
+					const selection = aliasesBySource.get(focusedId);
+					Object.assign(positions, inherited);
+					// Freeze the settled origins, including aliases, before compound expansion
+					// or reconciliation can change coordinates and before saving destinations.
+					const previousPositions =
+						hasNewNodes && !initial ? structuredClone(positions) : undefined;
+					Object.assign(manualPositions, pins);
+					let positionsChanged = renamed.size > 0;
 					Object.keys(positions).forEach((id) => {
 						if (!currentNodeIds.has(id)) {
 							delete positions[id];
@@ -395,309 +464,71 @@
 						sessionStorage.setItem(MANUAL_POS_KEY, JSON.stringify(manualPositions));
 					}
 
-					let nodes = graph.nodes.map((n) => toCyNode(n, positions));
-					let edges = graph.edges.map(toCyEdge);
-
-					// Check if there are new nodes
-					const hasNewNodes = graph.nodes.some((n) => !previousNodeIds.has(n.id));
-					const hasFewerNodes = previousNodeIds.size > currentNodeIds.size;
-
-					// Expand collapsed nodes FIRST so their children are restored into the graph
-					// before we snapshot element IDs. If we snapshot before expand, the children
-					// would not be in cyNodeIdSet and cy.add() would try to re-add them, causing
-					// "element already exists" or "invalid ID" errors from the plugin's meta-nodes.
-					const collapsedNodes: string[] = [];
-					const nodesToReveal = new Set<string>();
-					const ecApi = expandCollapseApi;
-					let addedNodeIds = new Set<string>();
-					const recollapseNodes = () => {
-						if (!ecApi || collapsedNodes.length === 0) return;
-						new Set(collapsedNodes).forEach((id) => {
-							if (nodesToReveal.has(id)) return;
-							const node = cy.getElementById(id);
-							if (node.length > 0 && node.isParent()) {
-								// The collapse plugin restores children by applying the parent's
-								// later movement delta. Seed newly added children at their parent
-								// so they follow that delta instead of restoring from (0, 0).
-								node.children().forEach((child) => {
-									if (!addedNodeIds.has(child.id())) return;
-									const position = node.position();
-									child.position(position);
-									positions[child.id()] = position;
-								});
-								try {
-									ecApi.collapse(node);
-								} catch {
-									// the plugin throws if the node is already collapsed
-								}
-							}
-						});
-					};
-					// On initial mount, seed with IDs persisted from the previous navigation
-					let hasStoredCollapseState = false;
-					if (previousNodeIds.size === 0 && browser) {
+					isRestoringCollapsedState = true;
+					let compounds;
+					try {
+						compounds = prepareCompounds(
+							cy,
+							expandCollapseApi,
+							graph.nodes,
+							previousParents,
+							renamed
+						);
+					} finally {
+						isRestoringCollapsedState = false;
+					}
+					const { parents, collapse, reveal } = compounds;
+					if (compounds.changed) saveCollapsedNodes();
+					const { changed, topology, workloads, newEdges } = reconcileGraph(cy, graph, positions);
+					applyCompromisedStyle(cy, changed);
+					if (initial && browser && sessionStorage.getItem(COLLAPSED_KEY) !== null) {
 						try {
-							const stored = sessionStorage.getItem(COLLAPSED_KEY);
-							hasStoredCollapseState = stored !== null;
-							if (stored) (JSON.parse(stored) as string[]).forEach((id) => collapsedNodes.push(id));
+							for (const id of JSON.parse(sessionStorage.getItem(COLLAPSED_KEY)!)) collapse.add(id);
 						} catch {
-							// unreadable or malformed sessionStorage: fall back to the defaults
+							workloads.forEach((id) => collapse.add(id));
 						}
-					}
-					// Multi-pod workload compounds start collapsed. An explicitly persisted
-					// expansion wins on remount; workloads that newly gain a second pod are
-					// collapsed when they first become useful as a group.
-					if (previousNodeIds.size === 0 && !hasStoredCollapseState) {
-						currentWorkloadCompoundIds.forEach((id) => collapsedNodes.push(id));
-					} else if (previousNodeIds.size > 0) {
-						currentWorkloadCompoundIds.forEach((id) => {
-							if (!previousWorkloadCompoundIds.has(id)) collapsedNodes.push(id);
+					} else {
+						workloads.forEach((id) => {
+							if (!previousWorkloadCompoundIds.has(id) && !reveal.has(id)) collapse.add(id);
 						});
 					}
-					if (ecApi) {
-						isRestoringCollapsedState = true;
-						try {
-							cy.nodes('.cy-expand-collapse-collapsed-node').forEach((n) => {
-								collapsedNodes.push(n.id());
-								try {
-									ecApi.expand(n);
-								} catch {
-									// the plugin throws if the node is already expanded
-								}
-							});
-						} finally {
-							isRestoringCollapsedState = false;
-						}
+					// Collapse nested groups inside out, exactly once on creation.
+					const targets = [...collapse]
+						.map((id) => cy.$id(id))
+						.filter((n) => n.nonempty() && n.isParent())
+						.sort((a, b) => b.ancestors().length - a.ancestors().length);
+					for (const node of targets) expandCollapseApi?.collapse(node);
+					if (topology || targets.length) {
+						untrack(() => {
+							applyNamespaceFilters(cy, hiddenNamespaces);
+							applyEdgeTypeFilters(cy, hiddenEdgeTypes);
+						});
 					}
 
-					// Snapshot element IDs AFTER expansion so restored children are included
-					const cyNodeIdSet = new Set<string>();
-					cy.nodes().forEach((n) => {
-						cyNodeIdSet.add(n.id());
-					});
-					const cyEdgeIdSet = new Set<string>();
-					cy.edges().forEach((e) => {
-						cyEdgeIdSet.add(e.id());
-					});
-
-					// Compute diffs: what to add, what to remove (guard against empty IDs)
-					const newEdgeIds = new Set<string>(
-						edges.filter((e) => e.data.id).map((e) => e.data.id as string)
-					);
-					const nodesToAdd = nodes.filter(
-						(n) => n.data.id && !cyNodeIdSet.has(n.data.id as string)
-					);
-					addedNodeIds = new Set(nodesToAdd.map((node) => node.data.id as string));
-					const edgesToAdd = edges.filter(
-						(e) => e.data.id && !cyEdgeIdSet.has(e.data.id as string)
-					);
-
-					// Removing a compound also removes its descendants in Cytoscape.
-					// Detach descendants that survive in the backend snapshot first, then
-					// restore their authoritative parents after new compounds are added.
-					preserveSurvivingDescendants(cy, currentNodeIds);
-
-					// Remove elements no longer in the graph
-					cy.nodes()
-						.filter((n) => n.id() !== '' && !currentNodeIds.has(n.id()))
-						.remove();
-
-					cy.edges()
-						.filter((e) => e.id() !== '' && !newEdgeIds.has(e.id()))
-						.remove();
-
-					// Update data for existing nodes (e.g. compromised/isRunning status changes)
-					nodes
-						.filter((n) => n.data.id && cyNodeIdSet.has(n.data.id as string))
-						.forEach((n) => {
-							cy.getElementById(n.data.id).data(n.data);
-							// Compound membership is structure, not data: cytoscape ignores a
-							// `parent` key handed to data(), so a node that changed or lost its
-							// parent has to be moved explicitly.
-							const wasReparented = syncNodeParent(cy, n);
-							ancestorsToRevealAfterReparent(cy, n, wasReparented).forEach((id) =>
-								nodesToReveal.add(id)
+					if (initial) runElkLayout();
+					else if (hasNewNodes || hasFewerNodes || topology) {
+						if (hasNewNodes)
+							placeNewNodes(
+								elementsForGraphLayout(cy),
+								stable,
+								untrack(() => ({ ...layoutParams })),
+								manualPositions
 							);
-						});
-
-					// Update data for existing edges too. An edge's id is stable across a
-					// status change (e.g. a session breaking flips `broken` while source,
-					// target and name stay the same), so without this refresh the
-					// edge[?broken] restyle would not apply until a full remount.
-					edges
-						.filter((e) => e.data.id && cyEdgeIdSet.has(e.data.id as string))
-						.forEach((e) => {
-							cy.getElementById(e.data.id).data(e.data);
-						});
-
-					// Pre-position new nodes near their connected existing nodes so they don't spawn randomly
-					if (nodesToAdd.length > 0) {
-						const addingIds = new Set<string>(nodesToAdd.map((n) => n.data.id as string));
-						const nodeDefinitions = new Map<string, CyNode>(
-							nodes.map((node) => [node.data.id as string, node])
-						);
-						nodesToAdd.forEach((newNode, index) => {
-							if (newNode.position) return; // already has a saved position
-							const nodeId = newNode.data.id as string;
-
-							// Containment is encoded as a parent pointer rather than an edge. Start
-							// new descendants at their nearest existing compound ancestor so the
-							// layout animation reads as that region opening to reveal its contents.
-							let ancestorId: string | undefined = newNode.data.parent;
-							const visitedAncestors = new Set<string>();
-							while (ancestorId && !visitedAncestors.has(ancestorId)) {
-								visitedAncestors.add(ancestorId);
-								const ancestor = cy.getElementById(ancestorId);
-								if (ancestor.nonempty()) {
-									const anchor = ancestor.position();
-									// A tiny deterministic offset prevents exact overlap while keeping
-									// every child visually sourced from the same compound region.
-									const angle = index * 2.399963229728653;
-									newNode.position = {
-										x: anchor.x + Math.cos(angle) * 4,
-										y: anchor.y + Math.sin(angle) * 4
-									};
-									break;
-								}
-								ancestorId = nodeDefinitions.get(ancestorId)?.data.parent;
-							}
-							if (newNode.position) return;
-
-							const neighborPositions: { x: number; y: number }[] = [];
-							edges.forEach((edge) => {
-								const src = edge.data.source as string;
-								const tgt = edge.data.target as string;
-								const neighborId = src === nodeId ? tgt : tgt === nodeId ? src : null;
-								if (neighborId && !addingIds.has(neighborId)) {
-									const neighbor = cy.getElementById(neighborId);
-									if (neighbor.length > 0) neighborPositions.push(neighbor.position());
-								}
-							});
-							if (neighborPositions.length > 0) {
-								const avgX =
-									neighborPositions.reduce((s, p) => s + p.x, 0) / neighborPositions.length;
-								const avgY =
-									neighborPositions.reduce((s, p) => s + p.y, 0) / neighborPositions.length;
-								// Place near neighbor centroid with a small offset to avoid exact overlap
-								const angle = Math.random() * 2 * Math.PI;
-								const r = 80 + Math.random() * 40;
-								newNode.position = { x: avgX + Math.cos(angle) * r, y: avgY + Math.sin(angle) * r };
-							}
-						});
-						// Ensure compound/parent nodes are added before their children
-						nodesToAdd.sort((a, b) => {
-							const aIsParent = nodes.some((n) => n.data.parent === a.data.id);
-							const bIsParent = nodes.some((n) => n.data.parent === b.data.id);
-							if (aIsParent && !bIsParent) return -1;
-							if (!aIsParent && bIsParent) return 1;
-							return 0;
-						});
-						cy.add(nodesToAdd);
-
-						// Sync pre-computed positions into the map and onto the live element so
-						// elk.position hints reflect the pre-positioned location on next layout run.
-						nodesToAdd.forEach((newNode) => {
-							if (newNode.position) {
-								const id = newNode.data.id as string;
-								positions[id] = newNode.position;
-								// Also explicitly set the position on the live cy element (belt-and-suspenders).
-								cy.getElementById(id).position(newNode.position);
-							}
-						});
+						else motion?.settle();
+						savePositions();
 					}
+					if (!initial && (changed.nonempty() || newEdges.length))
+						motion?.play(previousPositions, stable, changed, newEdges);
+					previousNodeIds = currentNodeIds;
+					previousParents = parents;
+					previousWorkloadCompoundIds = workloads;
 
-					// A surviving child may have been detached from an obsolete compound
-					// before its new parent existed. Retry parent reconciliation now that
-					// every new node has been added.
-					nodes.forEach((n) => {
-						const wasReparented = syncNodeParent(cy, n);
-						ancestorsToRevealAfterReparent(cy, n, wasReparented).forEach((id) =>
-							nodesToReveal.add(id)
-						);
-					});
-
-					if (edgesToAdd.length > 0) {
-						cy.add(edgesToAdd);
-					}
-					syncWorkloadCompromisedState(cy, graph.nodes);
-					// Tint pods while they are present in the live collection. The collapse
-					// extension preserves their style while they are hidden inside a workload.
-					applyCompromisedStyle(cy);
-
-					recollapseNodes();
-					if (nodesToReveal.size > 0) saveCollapsedNodes();
-
-					// Safety net: the mount/update collapse dance does not always emit a
-					// clean `aftercollapse` per node (expand-then-recollapse, swallowed
-					// errors), which would leave child edges un-consolidated on fresh load.
-					// Reconcile every collapsed node explicitly; this is idempotent.
-					reconcileCollapsedEdges(cy);
-
-					// Apply visibility after reconciling new elements. The filter-state
-					// effects do not rerun when only graph data changes, so without this pass
-					// a newly discovered relation could ignore an existing relation filter.
-					// elementsForGraphLayout retains filtered relations for connectivity.
-					applyNamespaceFilters(cy, hiddenNamespaces);
-					applyEdgeTypeFilters(cy, hiddenEdgeTypes);
-
-					// Only re-layout if there are new nodes or nodes were removed
-					if (hasNewNodes || hasFewerNodes || previousNodeIds.size === 0) {
-						console.log(
-							`Graph changed: ${hasNewNodes ? 'new nodes' : hasFewerNodes ? 'nodes removed' : 'initial load'}`
-						);
-
-						const containerRect = graphContainer.getBoundingClientRect();
-						if (containerRect.width === 0 || containerRect.height === 0) {
-							console.warn('Graph container has zero dimensions, deferring layout');
-							layoutPending = true;
+					untrack(() => {
+						if (selection && selection !== selectedObjectId && currentNodeIds.has(selection)) {
+							selectedObjectId = selection;
+							selectedObject = graph.nodes.find((n) => n.id === selection);
 							return;
 						}
-
-						const currentPan = cy.pan();
-						const currentZoom = cy.zoom();
-						const isInitialLoad = previousNodeIds.size === 0;
-
-						const layoutOptions = createElkLayout(
-							positions,
-							untrack(() => layoutParams),
-							fixedPositionsForLayout(cy, manualPositions)
-						);
-						const l = elementsForGraphLayout(cy).layout(layoutOptions);
-
-						l.one('layoutstop', () => {
-							restoreManualPositions(cy, manualPositions);
-							if (isInitialLoad) {
-								cy.fit(undefined, 50);
-								if (cy.zoom() > 2) cy.zoom(2);
-								cy.center();
-							} else {
-								if (currentPan && (currentPan.x !== 0 || currentPan.y !== 0)) {
-									cy.pan(currentPan);
-								}
-								cy.zoom(currentZoom);
-							}
-							savePositions();
-							console.log('ELK layout complete');
-						});
-
-						layoutPending = false;
-						l.run();
-						previousNodeIds = currentNodeIds;
-					} else {
-						console.log('No new nodes, skipping layout');
-					}
-
-					applyCompromisedStyle(cy);
-					applyNamespaceFilters(cy, hiddenNamespaces);
-					previousWorkloadCompoundIds = currentWorkloadCompoundIds;
-
-					// Reapply text color based on current theme
-					const textColor = theme.isDark ? 'white' : 'black';
-					cy.nodes().style('color', textColor);
-					cy.edges('[!informational]').style('color', textColor);
-
-					// use timeout 0 to not track selectedObject as a dependency
-					setTimeout(() => {
 						// update the currently selected graph object
 						if (selectedObject !== undefined) {
 							if ('entity' in selectedObject && selectedObject.entity !== undefined) {
@@ -730,7 +561,7 @@
 	function saveCollapsedNodes() {
 		if (!browser || !cy) return;
 		const ids: string[] = [];
-		cy.nodes('.cy-expand-collapse-collapsed-node').forEach((n) => {
+		cy.nodes(COLLAPSED_NODES).forEach((n) => {
 			ids.push(n.id());
 		});
 		sessionStorage.setItem(COLLAPSED_KEY, JSON.stringify(ids));
@@ -743,7 +574,7 @@
 		}
 		const map: PosMap = {};
 		cy.nodes().forEach((n) => {
-			map[n.id()] = n.position();
+			map[n.id()] = { ...n.position() };
 		});
 		positions = map;
 		sessionStorage.setItem(POS_KEY, JSON.stringify(positions));
@@ -919,161 +750,13 @@
 	}
 
 	function handleAfterCollapse(node: cytoscape.NodeSingular) {
-		applyCompromisedStyle(cy);
+		applyCompromisedStyle(cy, node);
 		// After the expand-collapse plugin re-points every child edge at the
 		// collapsed compound, merge parallel edges sharing the same directed pair
 		// into one meta-edge so the node shows a single edge per relation to each
 		// external neighbour instead of one per hidden child.
 		consolidateCollapsedEdges(cy, node);
 		applyEdgeTypeFilters(cy, hiddenEdgeTypes);
-	}
-
-	/**
-	 * Hide nodes (and their edges) belonging to the specified namespaces.
-	 * Uses the 'namespace-filtered' class to track which elements were hidden
-	 * by this filter, so other hide/show logic isn't affected.
-	 */
-	function applyNamespaceFilters(cy: cytoscape.Core, hidden: Set<string>) {
-		// Step 1: restore elements previously hidden by this filter
-		cy.elements('.namespace-filtered').forEach(
-			(el: cytoscape.NodeSingular | cytoscape.EdgeSingular) => {
-				el.removeClass('namespace-filtered');
-				if (el.isNode()) {
-					// Don't re-show if it's a child of a collapsed compound node
-					const parent = el.parent();
-					const isCollapsedChild =
-						parent.length > 0 && parent[0].hasClass('cy-expand-collapse-collapsed-node');
-					if (!isCollapsedChild) {
-						el.show();
-					}
-				} else if (
-					!el.data('isMetaEdge') &&
-					!el.hasClass(COLLAPSED_EDGE_CLASS) &&
-					!el.hasClass(EDGE_FILTERED_CLASS)
-				) {
-					el.show();
-				}
-			}
-		);
-
-		if (hidden.size === 0) {
-			// No filter - re-apply informational edge logic and return
-			hideRedundantInformationalEdges(cy);
-			return;
-		}
-
-		// Step 2: collect node IDs that belong to filtered namespaces
-		const filteredNodeIds = new Set<string>();
-		hidden.forEach((nsName) => {
-			cy.nodes().forEach((n) => {
-				// Match both expanded compound nodes (isParent) and collapsed ones
-				// (cy-expand-collapse-collapsed-node class). When collapsed, isParent()
-				// returns false because the plugin has removed children from the graph.
-				const isNamespaceNode =
-					n.data('name') === nsName &&
-					(n.isParent() || n.hasClass('cy-expand-collapse-collapsed-node'));
-				if (isNamespaceNode) {
-					filteredNodeIds.add(n.id());
-					// descendants() is empty for collapsed nodes (children are removed by the
-					// plugin), so this is a no-op for them - which is correct: hiding the
-					// collapsed compound already hides everything inside it.
-					n.descendants().forEach((d) => {
-						filteredNodeIds.add(d.id());
-					});
-				}
-			});
-		});
-
-		// Step 3: hide filtered nodes
-		filteredNodeIds.forEach((id) => {
-			const n = cy.getElementById(id);
-			if (n.length > 0) {
-				n.addClass('namespace-filtered');
-				n.hide();
-			}
-		});
-
-		// Step 4: hide edges touching filtered nodes
-		cy.edges().forEach((e) => {
-			if (e.data('isMetaEdge')) return;
-			if (filteredNodeIds.has(e.source().id()) || filteredNodeIds.has(e.target().id())) {
-				e.addClass('namespace-filtered');
-				e.hide();
-			}
-		});
-
-		// Step 5: re-apply informational edge hiding on the remaining visible elements
-		hideRedundantInformationalEdges(cy);
-	}
-
-	function handleAfterExpand(node: cytoscape.NodeSingular) {
-		// Remove our custom meta-edges for this node and restore the original
-		// edges we hid on collapse (the plugin restores its own internal state).
-		restoreConsolidatedEdges(cy, node);
-
-		// Re-apply informational edge filtering after expanding
-		applyEdgeTypeFilters(cy, hiddenEdgeTypes);
-		applyCompromisedStyle(cy);
-	}
-
-	function captureExpansionSnapshot(node: cytoscape.NodeSingular) {
-		const bounds = node.boundingBox();
-		expansionSnapshots.set(node.id(), {
-			right: bounds.x2,
-			visibleNodeIds: cy.nodes(':visible').map((n) => n.id())
-		});
-	}
-
-	function shiftNodesForExpansion(node: cytoscape.NodeSingular) {
-		const snapshot = expansionSnapshots.get(node.id());
-		expansionSnapshots.delete(node.id());
-		if (!snapshot) return;
-
-		const addedWidth = node.boundingBox().x2 - snapshot.right;
-		if (addedWidth <= 0) return;
-
-		const shift = addedWidth + EXPANSION_GUTTER;
-		const candidates = snapshot.visibleNodeIds
-			.map((id) => cy.getElementById(id))
-			.filter(
-				(candidate) =>
-					candidate.length > 0 &&
-					candidate.visible() &&
-					candidate.id() !== node.id() &&
-					candidate.boundingBox().x1 >= snapshot.right
-			);
-		const candidateIds = new Set(candidates.map((candidate) => candidate.id()));
-		// Shift only the outermost candidates: an ancestor that is shifting too
-		// already carries its descendants, so moving both would double the offset.
-		// filter() is used rather than every() because cytoscape types every()'s
-		// callback as CollectionArgument, which has no id().
-		const nodesToShift = candidates.filter(
-			(candidate) =>
-				candidate.ancestors().filter((ancestor) => candidateIds.has(ancestor.id())).length === 0
-		);
-
-		cy.batch(() => {
-			nodesToShift.forEach((candidate) => {
-				const position = candidate.position();
-				candidate.position({ x: position.x + shift, y: position.y });
-			});
-		});
-		savePositions();
-	}
-
-	function syncWorkloadCompromisedState(cy: cytoscape.Core, graphNodes: Node[]) {
-		const compromisedParents = new Set(
-			graphNodes
-				.filter((node) => node.kind === 'Pod' && node.compromised && node.parent)
-				.map((node) => node.parent!)
-		);
-
-		workloadCompoundIds(graphNodes).forEach((id) => {
-			const workload = cy.getElementById(id);
-			if (workload.nonempty()) {
-				workload.data('containsCompromised', compromisedParents.has(id));
-			}
-		});
 	}
 </script>
 

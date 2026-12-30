@@ -4,6 +4,23 @@
  */
 
 export interface paths {
+	'/api/entities/display-name': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get?: never;
+		/** Set a display label without changing the entity ID or discovered name */
+		put: operations['setEntityDisplayName'];
+		post?: never;
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
 	'/api/participants': {
 		parameters: {
 			query?: never;
@@ -549,6 +566,7 @@ export interface components {
 			| components['schemas']['ViewerLeftSseEvent']
 			| components['schemas']['ArmoryLoadedSseEvent']
 			| components['schemas']['FactsChangedSseEvent']
+			| components['schemas']['EntityDisplayNameChangedSseEvent']
 			| components['schemas']['EntityMergedSseEvent']
 			| components['schemas']['ParseAuditedSseEvent']
 			| components['schemas']['TtpDispatchedSseEvent']
@@ -609,6 +627,16 @@ export interface components {
 			cmdId: string;
 			newEntities: components['schemas']['ExecutionEntity'][];
 			newRelations: components['schemas']['ExecutionRelation'][];
+		};
+		EntityDisplayNameChangedSseEvent: {
+			/** @enum {string} */
+			type: 'entity-display-name-changed';
+			data: components['schemas']['EntityDisplayNameChangedSseData'];
+		};
+		EntityDisplayNameChangedSseData: {
+			/** @description Canonical ID of the renamed entity. */
+			entityId: string;
+			displayName: string;
 		};
 		EntityMergedSseEvent: {
 			/** @enum {string} */
@@ -820,6 +848,8 @@ export interface components {
 		Node: {
 			id: string;
 			name: string;
+			/** @description Optional user-supplied label for this entity. */
+			displayName?: string;
 			kind: string;
 			parent?: string;
 			accessLevel?: string;
@@ -863,6 +893,8 @@ export interface components {
 					/** @description Canonical entity ID accepted as a targetId. */
 					id: string;
 					name: string;
+					/** @description Optional user-supplied label for this entity. */
+					displayName?: string;
 					kind: string;
 					/** @description Binary names mapped to explicit discovery results. An absent key means the binary has not been probed. */
 					binaries?: {
@@ -1655,6 +1687,50 @@ export interface components {
 }
 export type $defs = Record<string, never>;
 export interface operations {
+	setEntityDisplayName: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': {
+					entityId: string;
+					/** @description After trimming whitespace, must be 1 to 128 Unicode characters. Control characters are not allowed anywhere. */
+					displayName: string;
+				};
+			};
+		};
+		responses: {
+			/** @description Display name saved */
+			204: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content?: never;
+			};
+			/** @description Invalid entity ID, display name, or request body */
+			400: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['Error'];
+				};
+			};
+			/** @description Unknown campaign entity */
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['Error'];
+				};
+			};
+		};
+	};
 	listParticipants: {
 		parameters: {
 			query?: never;
