@@ -1,7 +1,7 @@
 name: Start Ranplant Session
 description: Establishes a structured Ranplant session, then supersedes and closes the source session
 tactic: Execution
-techniques: ["Command and Scripting Interpreter: Unix Shell"]
+techniques: [T1059.004, "Command and Scripting Interpreter: Unix Shell"]
 parameters:
   LISTENER_REF:
     type: Listener

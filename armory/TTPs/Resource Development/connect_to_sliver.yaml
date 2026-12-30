@@ -1,7 +1,7 @@
 name: Connect to Sliver
 description: Disabled design sketch for connecting Ran to a future native Rust Sliver RPC backend.
 tactic: Resource Development
-techniques: ["Obtain Capabilities"]
+techniques: [T1588, "Obtain Capabilities"]
 status: disabled
 preconditions:
   kind: C2

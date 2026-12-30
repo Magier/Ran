@@ -2,7 +2,7 @@ id: execute-via-get-node-proxy
 name: Execute via Node/Proxy
 description: Execute a command on a target node via the kubelet API proxy
 tactic: Execution
-techniques: ["Command and Scripting Interpreter: Unix Shell"]
+techniques: [T1059.004, "Command and Scripting Interpreter: Unix Shell"]
 status: disabled
 preconditions:
   accessLevel: user-exec

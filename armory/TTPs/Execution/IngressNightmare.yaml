@@ -6,7 +6,7 @@ description: |
   When this AdmissionReviewRequest is sent to the validation webhook the configuration is tested using `nginx -t` command. 
   This executes shared object in the configuration and triggers the RCE.
 tactic: Execution
-techniques: ["Exploitation for Client Execution"]
+techniques: [T1203, "Exploitation for Client Execution"]
 status: disabled
 parameters:
   C2:

@@ -6,7 +6,7 @@ description: >
   backends in their own right and do not depend on the listener that accepted
   them.
 tactic: Resource Development
-techniques: ["Indicator Removal"] # this technique is from Defense Evasion, but it's the closest match
+techniques: [T1070, "Indicator Removal"] # this technique is from Defense Evasion, but it's the closest match
 parameters:
   ListenerID:
     type: Listener

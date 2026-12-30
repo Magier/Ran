@@ -2,7 +2,7 @@ id: upload-tool-or-file-via-k8s
 name: Upload Tool or File via k8s
 description: Transfer tools or other files from an external system into a compromised environment.
 tactic: Command And Control
-techniques: ["Ingress Tool Transfer"]
+techniques: [T1105, "Ingress Tool Transfer"]
 parameters:
   K8S_AUTH:
     type: K8sAuth

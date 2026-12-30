@@ -1,7 +1,7 @@
 name: Start reverse shell
 description: Establish a reverse shell
 tactic: Execution
-techniques: ["Command and Scripting Interpreter: Unix Shell"]
+techniques: [T1059.004, "Command and Scripting Interpreter: Unix Shell"]
 status: disabled
 # args:
 #   SRC_BIN: "implant"

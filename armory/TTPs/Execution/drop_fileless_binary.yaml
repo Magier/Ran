@@ -1,7 +1,7 @@
 name: Drop fileless binary
 description: Downloads a binary from the provided source to a system and executes it in memory without writing to disk
 tactic: Execution
-techniques: ["User Execution"]
+techniques: [T1204, "User Execution"]
 parameters:
   URL:
     type: string

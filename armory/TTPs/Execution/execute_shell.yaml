@@ -1,7 +1,7 @@
 name: Execute in Shell
 description: Execute a command in a system shell
 tactic: Execution
-techniques: ["Command and Scripting Interpreter: Unix Shell"]
+techniques: [T1059.004, "Command and Scripting Interpreter: Unix Shell"]
 preconditions:
   accessLevel: user-exec
   kind: System

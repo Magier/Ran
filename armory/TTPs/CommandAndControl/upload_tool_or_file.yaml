@@ -2,7 +2,7 @@ id: upload-tool-or-file
 name: Upload Tool or File
 description: Transfer tools or other files from an external system into a compromised environment.
 tactic: Command And Control
-techniques: ["Ingress Tool Transfer"]
+techniques: [T1105, "Ingress Tool Transfer"]
 parameters:
   SRC_PATH:
     type: string
