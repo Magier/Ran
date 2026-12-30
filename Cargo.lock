@@ -553,7 +553,7 @@ checksum = "c8d4a3bb8b1e0c1050499d1815f5ab16d04f0959b233085fb31653fbfc9d98f9"
 
 [[package]]
 name = "cli"
-version = "0.2.9"
+version = "0.2.10"
 dependencies = [
  "anyhow",
  "app",
@@ -2196,7 +2196,7 @@ checksum = "63b8176103e19a2643978565ca18b50549f6101881c443590420e4dc998a3c69"
 
 [[package]]
 name = "ranplant"
-version = "0.2.9"
+version = "0.2.10"
 dependencies = [
  "clap",
  "libc",
@@ -2214,7 +2214,7 @@ dependencies = [
 
 [[package]]
 name = "ranplant-protocol"
-version = "0.2.9"
+version = "0.2.10"
 dependencies = [
  "ciborium",
  "serde",
