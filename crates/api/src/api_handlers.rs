@@ -715,51 +715,25 @@ pub(crate) struct ExecutionRecordEntry {
 pub(crate) async fn execution_records_handler<S: ApiService>(
     State(service): State<S>,
 ) -> Result<axum::Json<Vec<ExecutionRecordEntry>>, ApiError> {
-    let campaign = service.get_campaign().await?;
-    let audits = campaign.get_parse_audits();
-    let entries = campaign
-        .get_execution_records()
-        .iter()
-        .map(|record| {
-            let parse_audits = audits
-                .iter()
-                .filter(|a| a.cmd_id == record.id)
-                .cloned()
-                .collect();
-            ExecutionRecordEntry {
-                record: record.clone(),
+    Ok(axum::Json(
+        service
+            .with_campaign(campaign::Campaign::audited_execution_records)?
+            .into_iter()
+            .map(|(record, parse_audits)| ExecutionRecordEntry {
+                record,
                 parse_audits,
-            }
-        })
-        .collect();
-    Ok(axum::Json(entries))
+            })
+            .collect(),
+    ))
 }
 
 pub(crate) async fn execution_record_by_id_handler<S: ApiService>(
     State(service): State<S>,
     axum::extract::Path(id): axum::extract::Path<String>,
 ) -> Result<axum::Json<ExecutionRecordEntry>, ApiError> {
-    let campaign = service.get_campaign().await?;
-    let record = campaign
-        .get_execution_records()
-        .iter()
-        .find(|r| r.id == id)
-        .cloned()
-        .ok_or_else(|| ApiError {
-            status: axum::http::StatusCode::NOT_FOUND,
-            body: ErrorResponse {
-                error: format!("execution record '{}' not found", id),
-                details: None,
-                id: None,
-                cmd_id: None,
-            },
-        })?;
-    let parse_audits = campaign
-        .get_parse_audits()
-        .iter()
-        .filter(|a| a.cmd_id == id)
-        .cloned()
-        .collect();
+    let (record, parse_audits) = service
+        .with_campaign(|campaign| campaign.audited_execution_record(&id))?
+        .ok_or_else(|| ApiError::not_found(format!("execution record '{id}' not found")))?;
     Ok(axum::Json(ExecutionRecordEntry {
         record,
         parse_audits,

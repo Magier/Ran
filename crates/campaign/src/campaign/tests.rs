@@ -395,6 +395,55 @@ fn bootstrap_without_local_credential_contains_c2_and_cluster_entities() {
 }
 
 #[test]
+fn history_queries_preserve_record_and_audit_order() {
+    let mut campaign = Campaign::bootstrap("Ran", K8sCluster::new("test"));
+    let cmd = sample_exec_ttp("target", vec![]);
+    for (id, output) in [("b", "first"), ("a", "empty")] {
+        let mut record = crate::ExecutionRecord::from_execution(&cmd, &sample_event(output));
+        record.id = id.into();
+        campaign.append_execution_record(record);
+    }
+    for (id, effect) in [
+        ("b", "second-effect"),
+        ("orphan", "unused"),
+        ("b", "first-effect"),
+    ] {
+        campaign.parse_audits.push(crate::ParseAudit {
+            cmd_id: id.into(),
+            effect_id: effect.into(),
+            ttp_id: cmd.ttp.id.clone(),
+            target_id: cmd.target_id.clone(),
+            parser_version: String::new(),
+            raw_output_hash: String::new(),
+            raw_output_preview: String::new(),
+            parse_result: ParseResult::Parsed,
+            detail: String::new(),
+            inferred_facts_written: 0,
+        });
+    }
+
+    let entries = campaign.audited_execution_records();
+    let [(first, first_audits), (second, second_audits)] = entries.as_slice() else {
+        panic!("expected two history records");
+    };
+    assert_eq!(first.results[0], "first");
+    assert_eq!(second.results[0], "empty");
+    assert!(second_audits.is_empty());
+    let (record, audits) = campaign.audited_execution_record("b").unwrap();
+    assert_eq!(record.results[0], "first");
+    for audits in [first_audits, &audits] {
+        assert_eq!(
+            audits
+                .iter()
+                .map(|a| a.effect_id.as_str())
+                .collect::<Vec<_>>(),
+            ["second-effect", "first-effect"]
+        );
+    }
+    assert!(campaign.audited_execution_record("orphan").is_none());
+}
+
+#[test]
 fn on_ttp_executed_records_no_parser_audit_for_unknown_effect() {
     let mut campaign = Campaign::bootstrap("Ran", K8sCluster::new("dev-cluster"));
     let pod = Pod::new("demo", "default");

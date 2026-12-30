@@ -471,12 +471,12 @@ impl ApiService for AppState {
         Ok(())
     }
 
-    async fn get_campaign(&self) -> Result<Campaign, ApiError> {
-        let guard = self
+    fn with_campaign<T>(&self, read: impl FnOnce(&Campaign) -> T) -> Result<T, ApiError> {
+        let campaign = self
             .campaign
             .read()
             .map_err(|_| ApiError::internal("campaign lock poisoned"))?;
-        Ok(guard.clone())
+        Ok(read(&campaign))
     }
 
     fn scoring_profile(&self) -> utility_ai::Profile {

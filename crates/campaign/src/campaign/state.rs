@@ -469,6 +469,39 @@ impl Campaign {
         &self.execution_records
     }
 
+    /// Return the first matching history record with its audits in observation order.
+    pub fn audited_execution_record(&self, id: &str) -> Option<(ExecutionRecord, Vec<ParseAudit>)> {
+        let record = self
+            .execution_records
+            .iter()
+            .find(|record| record.id == id)?;
+        let audits = self
+            .parse_audits
+            .iter()
+            .filter(|audit| audit.cmd_id == id)
+            .cloned()
+            .collect();
+        Some((record.clone(), audits))
+    }
+
+    /// Return records in history order, each with its audits in observation order.
+    pub fn audited_execution_records(&self) -> Vec<(ExecutionRecord, Vec<ParseAudit>)> {
+        let mut audits_by_id: HashMap<&str, Vec<&ParseAudit>> = HashMap::new();
+        for audit in &self.parse_audits {
+            audits_by_id.entry(&audit.cmd_id).or_default().push(audit);
+        }
+        self.execution_records
+            .iter()
+            .map(|record| {
+                let audits = audits_by_id
+                    .get(record.id.as_str())
+                    .map(|matches| matches.iter().map(|&audit| audit.clone()).collect())
+                    .unwrap_or_default();
+                (record.clone(), audits)
+            })
+            .collect()
+    }
+
     /// Append one entry to the campaign's execution audit trail.
     pub fn append_execution_record(&mut self, record: ExecutionRecord) {
         if record.is_cleanup && record.success && !record.partial {
