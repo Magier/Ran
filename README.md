@@ -18,7 +18,8 @@
 </p>
 
 <p align="center">
-  <img src="./docs/ui_example.png" alt="Ran UI" width="800"/>
+  <img src="./docs/ran-campaign.gif" alt="Ran’s campaign graph grows from one machine to a Kubernetes pod, its service account and two more pods in the same namespace." width="800"/><br/>
+  <sub><a href="./docs/ui_example.png">View a static screenshot of a larger campaign</a></sub>
 </p>
 
 ---
