@@ -1,0 +1,48 @@
+name: Attack Flow interoperability
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - '.github/workflows/attack-flow.yaml'
+      - 'scripts/attack-flow/**'
+      - 'crates/attack-flow/**'
+      - 'crates/app/src/attack_flow_export*'
+      - 'crates/app/src/attack_flow_export/**'
+      - 'crates/app/src/lib.rs'
+      - 'crates/app/tests/attack_flow*'
+      - 'crates/app/test-support/**'
+      - 'crates/api/src/api_handlers.rs'
+      - 'crates/api/src/service.rs'
+      - 'crates/armory/src/**'
+      - 'crates/campaign/src/**'
+      - 'crates/c2/src/types.rs'
+      - 'api/openapi.yaml'
+      - 'crates/app/Cargo.toml'
+
+permissions:
+  contents: read
+
+jobs:
+  interoperability:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@8e8c483db84b4bee98b60c0593521ed34d9990e8 # v6.0.1
+        with:
+          persist-credentials: false
+      - name: Cache Rust build artifacts
+        uses: actions/cache@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target/
+          key: ${{ runner.os }}-attack-flow-${{ hashFiles('**/Cargo.lock') }}
+          restore-keys: ${{ runner.os }}-attack-flow-
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: '24'
+
+      - name: Validate Attack Flow and import with MITRE Builder
+        run: bash scripts/attack-flow/check.sh
