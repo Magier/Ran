@@ -442,7 +442,7 @@ fn completed_event(
         results,
         exit_code: code.unwrap_or_else(|| signal.map_or(1, |value| 128 + value)),
         fail_reason,
-        session_connected: None,
+        ..Default::default()
     }
 }
 
@@ -453,7 +453,7 @@ fn execution_error(id: &str, reason: &str) -> TtpExecuted {
         results: vec![reason.to_string()],
         exit_code: 1,
         fail_reason: reason.to_string(),
-        session_connected: None,
+        ..Default::default()
     }
 }
 

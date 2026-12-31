@@ -533,7 +533,7 @@ impl c2::C2Backend for GatedBackend {
             exit_code: 0,
             results: vec![],
             fail_reason: String::new(),
-            session_connected: None,
+            ..Default::default()
         }
     }
 }

@@ -158,8 +158,17 @@ pub struct SessionConnectedData {
     pub os: String,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum FailureKind {
+    CancelledBeforeStart,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct TtpExecuted {
+    /// Discriminates lifecycle failures independently of the diagnostic text.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub failure_kind: Option<FailureKind>,
     pub id: String,
     pub success: bool,
     pub results: Vec<String>,

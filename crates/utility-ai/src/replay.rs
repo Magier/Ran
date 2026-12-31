@@ -228,7 +228,7 @@ fn reconstruct_event(rec: &ExecutionRecord) -> TtpExecuted {
         results: rec.results.clone(),
         exit_code: rec.exit_code,
         fail_reason: rec.fail_reason.clone(),
-        session_connected: None,
+        ..Default::default()
     }
 }
 
@@ -239,7 +239,6 @@ mod tests {
     use armory::{Procedure, Ttp};
     use ran_domain::K8sCluster;
     use serde_json::json;
-    use std::collections::HashMap;
 
     fn system_ttp(id: &str, tactic: &str) -> Ttp {
         let mut requires = serde_json::Map::new();
@@ -254,30 +253,16 @@ mod tests {
 
     fn record(ttp_id: &str, target_id: &str, success: bool) -> ExecutionRecord {
         ExecutionRecord {
-            participant: None,
             id: format!("{ttp_id}-{target_id}"),
             ttp_id: ttp_id.to_string(),
             ttp_name: ttp_id.to_string(),
             tactic: "Discovery".to_string(),
             target_id: target_id.to_string(),
             exec_system_id: target_id.to_string(),
-            execution_environment: None,
-            transport_environment: None,
-            auth_identity_id: None,
             procedure_id: "shell".to_string(),
             command: "id".to_string(),
-            args: HashMap::new(),
             success,
-            partial: false,
-            exit_code: 0,
-            results: vec![],
-            fail_reason: String::new(),
-            started_at_ms: 0,
-            completed_at_ms: 0,
-            is_cleanup: false,
-            reasoning: String::new(),
-            discovered_entities: vec![],
-            discovered_relations: vec![],
+            ..Default::default()
         }
     }
 

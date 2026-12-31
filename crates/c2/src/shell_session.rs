@@ -674,7 +674,7 @@ fn finish_with_success(reply: &mut PendingReply, exit_code: i32, output: String)
                     },
                     exit_code,
                     fail_reason,
-                    session_connected: None,
+                    ..Default::default()
                 });
             }
         }
@@ -730,7 +730,7 @@ fn exec_error(cmd_id: &str, reason: String) -> TtpExecuted {
         results: vec![reason.clone()],
         exit_code: 1,
         fail_reason: reason,
-        session_connected: None,
+        ..Default::default()
     }
 }
 

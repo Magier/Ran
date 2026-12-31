@@ -1702,7 +1702,7 @@ fn review_transport_failure_with_unknown_stage_does_not_write_binary_facts() {
                     results: vec![message.clone()],
                     exit_code: if success { 0 } else { 127 },
                     fail_reason: if success { String::new() } else { message },
-                    session_connected: None,
+                    ..Default::default()
                 };
                 let outcome = campaign.on_ttp_executed(&exec, &event).unwrap();
                 assert!(!outcome.effective_success);

@@ -252,7 +252,7 @@ fn sample_event(stdout: &str) -> TtpExecuted {
         results: vec![stdout.to_string(), String::new()],
         exit_code: 0,
         fail_reason: String::new(),
-        session_connected: None,
+        ..Default::default()
     }
 }
 
@@ -263,8 +263,26 @@ fn sample_failed_event(fail_reason: &str) -> TtpExecuted {
         results: vec![fail_reason.to_string()],
         exit_code: 1,
         fail_reason: fail_reason.to_string(),
-        session_connected: None,
+        ..Default::default()
     }
+}
+
+#[test]
+fn dispatch_evidence_distinguishes_queued_cancellation_from_failure() {
+    let cmd = sample_exec_ttp(BUILTIN_C2_ID, vec![]);
+    let failed = sample_failed_event("same text");
+    let queued = TtpExecuted {
+        failure_kind: Some(c2::FailureKind::CancelledBeforeStart),
+        ..failed.clone()
+    };
+    assert_eq!(
+        crate::ExecutionRecord::from_execution(&cmd, &queued).dispatched,
+        Some(false)
+    );
+    assert_eq!(
+        crate::ExecutionRecord::from_execution(&cmd, &failed).dispatched,
+        Some(true)
+    );
 }
 
 #[test]
@@ -954,30 +972,18 @@ fn resolve_exec_channel_prefers_last_foothold_chain_for_follow_up() {
 
     // Most recent command executed on entry-hall.
     campaign.execution_records.push(ExecutionRecord {
-        participant: None,
         id: "cmd-followup-1".to_string(),
         ttp_id: "x".to_string(),
         ttp_name: "x".to_string(),
         tactic: "Discovery".to_string(),
         target_id: entry_id.clone(),
         exec_system_id: BUILTIN_C2_ID.to_string(),
-        execution_environment: None,
-        transport_environment: None,
-        auth_identity_id: None,
         procedure_id: "shell".to_string(),
         command: "id".to_string(),
-        args: HashMap::new(),
         success: true,
-        partial: false,
-        exit_code: 0,
-        results: vec![],
-        fail_reason: String::new(),
         started_at_ms: 1,
         completed_at_ms: 2,
-        is_cleanup: false,
-        reasoning: String::new(),
-        discovered_entities: vec![],
-        discovered_relations: vec![],
+        ..Default::default()
     });
 
     let ch = campaign
@@ -1088,56 +1094,32 @@ fn resolve_exec_source_prefers_most_recently_used_pod() {
 
     // Most recent execution was on pod-b
     campaign.execution_records.push(ExecutionRecord {
-        participant: None,
         id: "cmd-1".to_string(),
         ttp_id: "x".to_string(),
         ttp_name: "x".to_string(),
         tactic: "Execution".to_string(),
         target_id: id_a.clone(),
         exec_system_id: BUILTIN_C2_ID.to_string(),
-        execution_environment: None,
-        transport_environment: None,
-        auth_identity_id: None,
         procedure_id: "shell".to_string(),
         command: "id".to_string(),
-        args: HashMap::new(),
         success: true,
-        partial: false,
-        exit_code: 0,
-        results: vec![],
-        fail_reason: String::new(),
         started_at_ms: 1,
         completed_at_ms: 2,
-        is_cleanup: false,
-        reasoning: String::new(),
-        discovered_entities: vec![],
-        discovered_relations: vec![],
+        ..Default::default()
     });
     campaign.execution_records.push(ExecutionRecord {
-        participant: None,
         id: "cmd-2".to_string(),
         ttp_id: "x".to_string(),
         ttp_name: "x".to_string(),
         tactic: "Discovery".to_string(),
         target_id: id_b.clone(),
         exec_system_id: BUILTIN_C2_ID.to_string(),
-        execution_environment: None,
-        transport_environment: None,
-        auth_identity_id: None,
         procedure_id: "shell".to_string(),
         command: "hostname".to_string(),
-        args: HashMap::new(),
         success: true,
-        partial: false,
-        exit_code: 0,
-        results: vec![],
-        fail_reason: String::new(),
         started_at_ms: 3,
         completed_at_ms: 4,
-        is_cleanup: false,
-        reasoning: String::new(),
-        discovered_entities: vec![],
-        discovered_relations: vec![],
+        ..Default::default()
     });
 
     let ch = campaign.resolve_exec_source().expect("should find source");
@@ -1499,6 +1481,7 @@ fn record_preparation_failure_preserves_known_ttp_and_request_context() {
     let error = ExecuteActionError::NoExecChannel("no route to target".to_string());
 
     let (record, ttp) = campaign.record_preparation_failure(&request, &armory, &error);
+    assert_eq!(record.dispatched, Some(false));
 
     assert!(record.id.starts_with("cmd-"));
     assert_eq!(record.ttp_id, "test-ttp");
@@ -2521,7 +2504,7 @@ fn command_not_found_event() -> TtpExecuted {
         fail_reason: "command terminated with non-zero exit code: error executing command \
             [/bin/sh -lc nmap -sT -sV -F 10.244.0.0/24], exit code 127"
             .to_string(),
-        session_connected: None,
+        ..Default::default()
     }
 }
 
@@ -2567,7 +2550,7 @@ fn command_not_found_in_output_with_exit_zero_marks_binary_absent_and_fails_step
         exit_code: 0,
         results: vec!["sh: 1: curl: not found".to_string()],
         fail_reason: String::new(),
-        session_connected: None,
+        ..Default::default()
     };
 
     let processing = campaign.on_ttp_executed(&cmd, &event).unwrap();
@@ -2601,7 +2584,7 @@ fn nsenter_denial_in_output_with_exit_zero_fails_action() {
                 .to_string(),
         ],
         fail_reason: String::new(),
-        session_connected: None,
+        ..Default::default()
     };
 
     let processing = campaign.on_ttp_executed(&cmd, &event).unwrap();
@@ -2639,7 +2622,7 @@ fn redis_lua_error_in_output_with_exit_zero_fails_lateral_movement() {
         )
         .to_string()],
         fail_reason: String::new(),
-        session_connected: None,
+        ..Default::default()
     };
 
     let processing = campaign.on_ttp_executed(&cmd, &event).unwrap();
@@ -2734,7 +2717,7 @@ fn bare_name_failure_preserves_known_nonstandard_binary_path() {
         exit_code: 127,
         results: vec!["bash: kubectl: command not found".to_string()],
         fail_reason: String::new(),
-        session_connected: None,
+        ..Default::default()
     };
 
     campaign.on_ttp_executed(&cmd, &event).unwrap();
@@ -2763,7 +2746,7 @@ fn exact_known_path_failure_marks_binary_absent() {
         exit_code: 127,
         results: vec!["/bin/sh: /tmp/kubectl: not found".to_string()],
         fail_reason: String::new(),
-        session_connected: None,
+        ..Default::default()
     };
 
     campaign.on_ttp_executed(&cmd, &event).unwrap();
@@ -5076,36 +5059,22 @@ fn build_cleanup_actions_returns_one_action_for_ttp_with_cleanup() {
         fail_reason: String::new(),
         started_at_ms: 0,
         completed_at_ms: 1,
-        is_cleanup: false,
-        reasoning: String::new(),
-        discovered_entities: vec![],
-        discovered_relations: vec![],
+        ..Default::default()
     });
     campaign.execution_records.push(ExecutionRecord {
-        participant: None,
         id: "cmd-2".to_string(),
         ttp_id: "no-cleanup".to_string(),
         ttp_name: "No Cleanup TTP".to_string(),
-        execution_environment: None,
-        transport_environment: None,
         tactic: "Discovery".to_string(),
         target_id: pod_id.clone(),
         exec_system_id: BUILTIN_C2_ID.to_string(),
-        auth_identity_id: None,
         procedure_id: "shell".to_string(),
         command: "id".to_string(),
         args: std::collections::HashMap::new(),
         success: true,
-        partial: false,
-        exit_code: 0,
-        results: vec![],
-        fail_reason: String::new(),
         started_at_ms: 2,
         completed_at_ms: 3,
-        is_cleanup: false,
-        reasoning: String::new(),
-        discovered_entities: vec![],
-        discovered_relations: vec![],
+        ..Default::default()
     });
 
     let armory = cleanup_armory();
@@ -5145,30 +5114,18 @@ fn build_cleanup_actions_preserves_original_args_in_cleanup_command() {
     push_exec_edge(&mut campaign, BUILTIN_C2_ID, &pod_id);
 
     campaign.execution_records.push(ExecutionRecord {
-        participant: None,
         id: "cmd-1".to_string(),
         ttp_id: "install-pkg".to_string(),
         ttp_name: "Install Package".to_string(),
         tactic: "Execution".to_string(),
         target_id: pod_id.clone(),
         exec_system_id: BUILTIN_C2_ID.to_string(),
-        auth_identity_id: None,
         procedure_id: "ubuntu".to_string(),
         command: "apt-get install -y wget".to_string(),
-        execution_environment: None,
-        transport_environment: None,
         args: std::collections::HashMap::from([("PKG".to_string(), "wget".to_string())]),
         success: true,
-        partial: false,
-        exit_code: 0,
-        results: vec![],
-        fail_reason: String::new(),
-        started_at_ms: 0,
         completed_at_ms: 1,
-        is_cleanup: false,
-        reasoning: String::new(),
-        discovered_entities: vec![],
-        discovered_relations: vec![],
+        ..Default::default()
     });
 
     let armory = cleanup_armory();
@@ -5210,30 +5167,18 @@ fn build_cleanup_actions_preserves_kubernetes_auth_identity() {
         ..Ttp::new("create-demo", "Create Demo", "Persistence")
     }]);
     campaign.execution_records.push(ExecutionRecord {
-        participant: None,
         id: "cmd-1".to_string(),
         ttp_id: "create-demo".to_string(),
         ttp_name: "Create Demo".to_string(),
         tactic: "Persistence".to_string(),
         target_id,
         exec_system_id: BUILTIN_C2_ID.to_string(),
-        execution_environment: None,
-        transport_environment: None,
         auth_identity_id: Some(credential_id.clone()),
         procedure_id: "kubectl".to_string(),
         command: "kubectl --kubeconfig \"$KUBECONFIG\" create namespace demo".to_string(),
-        args: HashMap::new(),
         success: true,
-        partial: false,
-        exit_code: 0,
-        results: vec![],
-        fail_reason: String::new(),
-        started_at_ms: 0,
         completed_at_ms: 1,
-        is_cleanup: false,
-        reasoning: String::new(),
-        discovered_entities: vec![],
-        discovered_relations: vec![],
+        ..Default::default()
     });
 
     let actions = campaign.build_cleanup_actions(&armory);
@@ -5754,7 +5699,7 @@ fn valid_accounts_grants_exec_edge_only_after_success() {
         results: vec!["forbidden".to_string()],
         exit_code: 1,
         fail_reason: "forbidden".to_string(),
-        session_connected: None,
+        ..Default::default()
     };
     failed_campaign
         .on_ttp_executed(&failed_exec, &failed_event)
@@ -5769,7 +5714,7 @@ fn valid_accounts_grants_exec_edge_only_after_success() {
         results: vec!["ok".to_string()],
         exit_code: 0,
         fail_reason: String::new(),
-        session_connected: None,
+        ..Default::default()
     };
     successful_campaign
         .on_ttp_executed(&successful_exec, &successful_event)

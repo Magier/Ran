@@ -373,30 +373,17 @@ mod tests {
         success: bool,
     ) -> campaign::ExecutionRecord {
         campaign::ExecutionRecord {
-            participant: None,
-            transport_environment: None,
             id: id.to_string(),
             ttp_id: ttp_id.to_string(),
             ttp_name: ttp_id.to_string(),
             tactic: "Execution".to_string(),
             target_id: target_id.to_string(),
             exec_system_id: target_id.to_string(),
-            execution_environment: None,
-            auth_identity_id: None,
             procedure_id: procedure_id.to_string(),
             command: "echo test".to_string(),
-            args: HashMap::new(),
             success,
-            partial: false,
             exit_code: if success { 0 } else { 1 },
-            results: vec![],
-            fail_reason: String::new(),
-            started_at_ms: 0,
-            completed_at_ms: 0,
-            is_cleanup: false,
-            reasoning: String::new(),
-            discovered_entities: vec![],
-            discovered_relations: vec![],
+            ..Default::default()
         }
     }
 }

@@ -592,7 +592,7 @@ mod tests {
             results: vec![stderr.to_string()],
             exit_code: 1,
             fail_reason: String::new(),
-            session_connected: None,
+            ..Default::default()
         }
     }
 
@@ -603,7 +603,7 @@ mod tests {
             results: vec![],
             exit_code: 1,
             fail_reason: fail_reason.to_string(),
-            session_connected: None,
+            ..Default::default()
         }
     }
 
@@ -618,7 +618,7 @@ mod tests {
             results: vec!["Error from server (Forbidden)".to_string()],
             exit_code: 1,
             fail_reason: "Forbidden".to_string(),
-            session_connected: None,
+            ..Default::default()
         };
 
         let classified = classify_failure(&cmd, &event);
@@ -640,7 +640,7 @@ mod tests {
             ],
             exit_code: 0,
             fail_reason: String::new(),
-            session_connected: None,
+            ..Default::default()
         };
 
         assert!(detect_failure_signature(&cmd, &event).is_none());
@@ -701,7 +701,7 @@ mod tests {
             ],
             exit_code: 0,
             fail_reason: String::new(),
-            session_connected: None,
+            ..Default::default()
         };
 
         assert!(detect_failure_signature(&cmd, &event).is_none());
@@ -719,7 +719,7 @@ mod tests {
             ],
             exit_code: 0,
             fail_reason: String::new(),
-            session_connected: None,
+            ..Default::default()
         };
 
         let classified = detect_failure_signature(&cmd, &event)
@@ -741,7 +741,7 @@ mod tests {
             results: vec!["socket: Operation not permitted".to_string()],
             exit_code: 0,
             fail_reason: String::new(),
-            session_connected: None,
+            ..Default::default()
         };
 
         assert!(detect_failure_signature(&cmd, &event).is_none());
@@ -785,7 +785,7 @@ mod tests {
             results: vec!["'/usr/local/bin' is not writeable".to_string()],
             exit_code: 23,
             fail_reason: "command terminated with non-zero exit code: error executing command [/bin/sh -lc ...], exit code 23".to_string(),
-            session_connected: None,
+            ..Default::default()
         };
         event.exit_code = 23;
 
@@ -885,7 +885,7 @@ mod tests {
             ],
             exit_code: 1,
             fail_reason: String::new(),
-            session_connected: None,
+            ..Default::default()
         };
 
         let classified = classify_failure(&cmd, &event);
@@ -962,7 +962,7 @@ mod tests {
             results: vec![],
             exit_code: 127,
             fail_reason: String::new(),
-            session_connected: None,
+            ..Default::default()
         };
         event.exit_code = 127;
 
