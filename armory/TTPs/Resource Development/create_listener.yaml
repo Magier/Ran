@@ -5,7 +5,7 @@ description: >
   When a shell connects, the session is registered as a live execution backend
   and marked as the exit point on the target entity.
 tactic: Resource Development
-techniques: ["Acquire Infrastructure"]
+techniques: [T1583, "Acquire Infrastructure"]
 parameters:
   PORT:
     type: string

@@ -87,7 +87,7 @@ impl BuiltinC2 {
                 results: Vec::new(),
                 exit_code: 1,
                 fail_reason: "builtin C2 received a non-shell execution operation".to_string(),
-                session_connected: None,
+                ..Default::default()
             };
         };
         let routing_target = cmd.exec_entity();
@@ -103,7 +103,7 @@ impl BuiltinC2 {
                 results: vec![reason.clone()],
                 exit_code: 1,
                 fail_reason: reason,
-                session_connected: None,
+                ..Default::default()
             };
         }
         if let Some((namespace, pod_name)) = parse_pod_target_id(routing_target) {
@@ -130,7 +130,7 @@ impl BuiltinC2 {
                         results: vec![reason.clone()],
                         exit_code: 1,
                         fail_reason: reason,
-                        session_connected: None,
+                        ..Default::default()
                     };
                 }
                 Ok(result) => match result {
@@ -158,7 +158,7 @@ impl BuiltinC2 {
                             results,
                             exit_code: 0,
                             fail_reason: String::new(),
-                            session_connected: None,
+                            ..Default::default()
                         };
                     }
                     Ok(output) => {
@@ -184,7 +184,7 @@ impl BuiltinC2 {
                             results,
                             exit_code: output.exit_code,
                             fail_reason,
-                            session_connected: None,
+                            ..Default::default()
                         };
                     }
                     Err(err) => {
@@ -204,7 +204,7 @@ impl BuiltinC2 {
                             results: vec![reason.clone()],
                             exit_code: 1,
                             fail_reason: reason,
-                            session_connected: None,
+                            ..Default::default()
                         };
                     }
                 },
@@ -223,7 +223,7 @@ impl BuiltinC2 {
                 results: vec![reason.clone()],
                 exit_code: 1,
                 fail_reason: reason,
-                session_connected: None,
+                ..Default::default()
             };
         }
 
@@ -242,7 +242,7 @@ impl BuiltinC2 {
             results: vec![reason.clone()],
             exit_code: 1,
             fail_reason: reason,
-            session_connected: None,
+            ..Default::default()
         }
     }
 }

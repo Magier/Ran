@@ -1306,7 +1306,7 @@ mod listener_event_tests {
             results: vec!["unparsed output".to_string()],
             exit_code: 0,
             fail_reason: String::new(),
-            session_connected: None,
+            ..Default::default()
         }
     }
 
@@ -2170,7 +2170,7 @@ mod tests {
                     fail_reason: format!(
                         "unexpected execution failure: Authorization: Bearer {sentinel}"
                     ),
-                    session_connected: None,
+                    ..Default::default()
                 },
                 partial: false,
             })

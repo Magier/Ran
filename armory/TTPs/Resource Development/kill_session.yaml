@@ -4,7 +4,7 @@ description: >
   Close a live reverse-shell session and remove its execution channel from the
   campaign graph. Facts learned through the session remain available.
 tactic: Resource Development
-techniques: ["Indicator Removal"]
+techniques: [T1070, "Indicator Removal"]
 parameters:
   SessionID:
     type: Session

@@ -13,6 +13,6 @@ pub use output::{OutputSink, OutputStream};
 pub use runner_session::RunnerSession;
 pub use shell_session::ShellSession;
 pub use types::{
-    C2Event, ExecTtp, ExecutionOperation, OutputTransform, SessionConnectedData, TtpExecuted,
-    BUILTIN_C2_ID, DEFAULT_EXECUTION_TIMEOUT_SECONDS,
+    C2Event, ExecTtp, ExecutionOperation, FailureKind, OutputTransform, SessionConnectedData,
+    TtpExecuted, BUILTIN_C2_ID, DEFAULT_EXECUTION_TIMEOUT_SECONDS,
 };

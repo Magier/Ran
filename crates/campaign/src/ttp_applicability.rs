@@ -1906,16 +1906,12 @@ mod tests {
         results: Vec<&str>,
     ) -> crate::ExecutionRecord {
         crate::ExecutionRecord {
-            participant: None,
             id: format!("execution-{}", success),
             ttp_id: "escape-container-via-nsenter".to_string(),
             ttp_name: "Escape container via NSenter".to_string(),
             tactic: "Privilege Escalation".to_string(),
             target_id: target_id.to_string(),
             exec_system_id: target_id.to_string(),
-            execution_environment: None,
-            transport_environment: None,
-            auth_identity_id: None,
             procedure_id: "nsenter".to_string(),
             command: "nsenter --target 1 --mount --uts --ipc --net --pid hostname".to_string(),
             args: HashMap::from([
@@ -1926,16 +1922,11 @@ mod tests {
                 ("PID".to_string(), "true".to_string()),
             ]),
             success,
-            partial: false,
             exit_code: if success { 0 } else { 1 },
             results: results.into_iter().map(str::to_string).collect(),
-            fail_reason: String::new(),
             started_at_ms: 1,
             completed_at_ms: 2,
-            is_cleanup: false,
-            reasoning: String::new(),
-            discovered_entities: Vec::new(),
-            discovered_relations: Vec::new(),
+            ..Default::default()
         }
     }
 

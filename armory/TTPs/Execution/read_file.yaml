@@ -2,7 +2,7 @@ id: read-file
 name: Read File
 description: Read a file from the target system
 tactic: Execution
-techniques: ["User Execution"]
+techniques: [T1204, "User Execution"]
 parameters:
   PATH:
     type: string

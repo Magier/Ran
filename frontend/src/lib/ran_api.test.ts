@@ -225,3 +225,27 @@ describe('RanAPI event subscriptions', () => {
 		expect(states.at(-1)).toBe('connected');
 	});
 });
+
+describe('Attack Flow export', () => {
+	it.each([
+		[204, 'No eligible executions to export.'],
+		[400, 'Invalid Attack Flow export parameters.'],
+		[500, 'Could not download MITRE Attack Flow.']
+	] as const)('reports HTTP %s correctly', async (status, message) => {
+		// Node's Request needs an absolute base for the browser's relative URLs.
+		vi.stubGlobal(
+			'Request',
+			class extends Request {
+				constructor(input: RequestInfo | URL, init?: RequestInit) {
+					super(typeof input === 'string' ? new URL(input, 'http://localhost') : input, init);
+				}
+			}
+		);
+		vi.stubGlobal(
+			'fetch',
+			vi.fn(async () => new Response(null, { status }))
+		);
+		const api = new RanAPI();
+		await expect(api.ExportAttackFlow('redacted-commands')).rejects.toThrow(message);
+	});
+});

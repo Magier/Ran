@@ -7,7 +7,7 @@ description: >
   Runs `labctl port-forward` on the machine hosting Ran, which is where labctl
   is configured, and keeps the process for as long as the redirector lives.
 tactic: Resource Development
-techniques: ["Acquire Infrastructure"]
+techniques: [T1583, "Acquire Infrastructure"]
 parameters:
   PLAY_ID:
     type: string

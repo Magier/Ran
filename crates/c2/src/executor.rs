@@ -673,8 +673,10 @@ impl C2Manager {
         while let Ok((generation, cmd)) = self.cmd_rx.try_recv() {
             if generation == publisher.publisher_generation {
                 report.unstarted.push(cmd.id.clone());
-                let event =
-                    failed_result(&cmd, "action cancelled before starting by campaign reset");
+                let event = TtpExecuted {
+                    failure_kind: Some(crate::FailureKind::CancelledBeforeStart),
+                    ..failed_result(&cmd, "action cancelled before starting by campaign reset")
+                };
                 publisher
                     .publish(C2Event::TtpExecuted {
                         cmd: Box::new(cmd),
@@ -910,7 +912,7 @@ impl C2Executor {
                         results: vec![response],
                         exit_code: 0,
                         fail_reason: String::new(),
-                        session_connected: None,
+                        ..Default::default()
                     },
                     Err(error) => failed_result(cmd, &format!("{error:#}")),
                 }
@@ -943,6 +945,7 @@ impl C2Executor {
                         results: vec!["kubectl exec session ready".to_string()],
                         exit_code: 0,
                         fail_reason: String::new(),
+                        failure_kind: None,
                         session_connected: Some(session_data),
                     },
                     Err(error) => failed_result(cmd, &error),
@@ -1010,7 +1013,7 @@ impl C2Executor {
                 results: vec!["ok".to_string()],
                 exit_code: 0,
                 fail_reason: String::new(),
-                session_connected: None,
+                ..Default::default()
             },
             ExecutionOperation::StartListener { port, protocol } => {
                 let backend_id = session_backend_id_from_cmd(cmd);
@@ -1034,7 +1037,7 @@ impl C2Executor {
                     results: vec![format!("listener started on port {port}")],
                     exit_code: 0,
                     fail_reason: String::new(),
-                    session_connected: None,
+                    ..Default::default()
                 }
             }
             ExecutionOperation::StopListener { listener } => {
@@ -1138,7 +1141,7 @@ impl C2Executor {
                 results,
                 exit_code,
                 fail_reason: reason,
-                session_connected: None,
+                ..Default::default()
             };
         }
 
@@ -1150,7 +1153,7 @@ impl C2Executor {
                 results,
                 exit_code,
                 fail_reason: String::new(),
-                session_connected: None,
+                ..Default::default()
             }
         } else {
             let reason = stderr
@@ -1174,7 +1177,7 @@ impl C2Executor {
                 results,
                 exit_code,
                 fail_reason: reason,
-                session_connected: None,
+                ..Default::default()
             }
         }
     }
@@ -1247,7 +1250,7 @@ impl C2Executor {
             results: vec![format!("listener on port {port} stopped")],
             exit_code: 0,
             fail_reason: String::new(),
-            session_connected: None,
+            ..Default::default()
         }
     }
 
@@ -1294,7 +1297,7 @@ impl C2Executor {
             }],
             exit_code: 0,
             fail_reason: String::new(),
-            session_connected: None,
+            ..Default::default()
         }
     }
 
@@ -1463,7 +1466,7 @@ impl C2Executor {
                 )],
                 exit_code: 0,
                 fail_reason: String::new(),
-                session_connected: None,
+                ..Default::default()
             };
         }
 
@@ -1536,7 +1539,7 @@ impl C2Executor {
                     )],
                     exit_code: 0,
                     fail_reason: String::new(),
-                    session_connected: None,
+                    ..Default::default()
                 };
             }
             Err(reason) => {
@@ -1594,7 +1597,7 @@ impl C2Executor {
             )],
             exit_code: 0,
             fail_reason: String::new(),
-            session_connected: None,
+            ..Default::default()
         }
     }
 
@@ -1690,7 +1693,7 @@ impl C2Executor {
             results: vec![format!("redirector {entry} stopped")],
             exit_code: 0,
             fail_reason: String::new(),
-            session_connected: None,
+            ..Default::default()
         }
     }
 
@@ -1853,7 +1856,7 @@ fn failed_result(cmd: &ExecTtp, reason: &str) -> TtpExecuted {
         results: vec![reason.to_string()],
         exit_code: 1,
         fail_reason: reason.to_string(),
-        session_connected: None,
+        ..Default::default()
     }
 }
 
@@ -1883,7 +1886,7 @@ fn command_output_result(cmd: &ExecTtp, output: k8s::PodExecOutput) -> TtpExecut
                 .unwrap_or("kubectl command failed")
                 .to_string()
         },
-        session_connected: None,
+        ..Default::default()
     }
 }
 
@@ -2707,7 +2710,7 @@ mod tests {
                 results: vec![self.marker.clone()],
                 exit_code: 0,
                 fail_reason: String::new(),
-                session_connected: None,
+                ..Default::default()
             }
         }
     }
@@ -2726,7 +2729,7 @@ mod tests {
                 results: vec![],
                 exit_code: 0,
                 fail_reason: String::new(),
-                session_connected: None,
+                ..Default::default()
             }
         }
     }
@@ -2740,7 +2743,7 @@ mod tests {
                 results: vec![],
                 exit_code: 0,
                 fail_reason: String::new(),
-                session_connected: None,
+                ..Default::default()
             }
         }
 
@@ -2764,7 +2767,7 @@ mod tests {
                 results: vec![],
                 exit_code: 0,
                 fail_reason: String::new(),
-                session_connected: None,
+                ..Default::default()
             }
         }
 
@@ -3010,7 +3013,7 @@ mod tests {
                     results: Vec::new(),
                     exit_code: 0,
                     fail_reason: String::new(),
-                    session_connected: None,
+                    ..Default::default()
                 },
                 cmd: Box::new(cmd),
                 partial: false,

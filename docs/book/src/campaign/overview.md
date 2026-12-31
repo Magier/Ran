@@ -10,4 +10,4 @@ A campaign tracks:
 - relations such as containment, credentials, permissions, and execution channels;
 - execution records with the TTP, target, procedure, result, and derived facts.
 
-Campaign state lives for the server session unless reset. Use **Save Ran JSON** or `GET /api/flow` to download the current flow. This native JSON is not MITRE Attack Flow/STIX.
+Campaign state lives for the server session unless reset. Use **Ran → Save → Execution history (JSON)** or `GET /api/flow` to download the current flow. This native JSON is not MITRE Attack Flow/STIX.

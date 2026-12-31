@@ -55,7 +55,7 @@ impl From<&ExecutionRelation> for ran_domain::RelationSummary {
 /// A single recorded execution - the grounded command, its arguments, and the
 /// raw results returned by the C2 backend.  This forms the append-only audit
 /// trail for a campaign session.
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct ExecutionRecord {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub participant: Option<ran_domain::Participant>,
@@ -86,6 +86,9 @@ pub struct ExecutionRecord {
     pub args: HashMap<String, String>,
     /// Whether the command exited successfully (exit code 0).
     pub success: bool,
+    /// None for historical snapshots without dispatch evidence.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub dispatched: Option<bool>,
     /// Whether the action succeeded with a meaningful limitation. Old campaign
     /// snapshots predate this field and deserialize as a full success.
     #[serde(default)]
@@ -148,6 +151,7 @@ impl ExecutionRecord {
             command: String::new(),
             args: request.args.clone(),
             success: false,
+            dispatched: Some(false),
             partial: false,
             exit_code: -1,
             results: vec![reason.clone()],
@@ -182,6 +186,7 @@ impl ExecutionRecord {
             command: cmd.procedure.command.clone(),
             args: cmd.args.clone(),
             success: event.success,
+            dispatched: Some(event.failure_kind != Some(c2::FailureKind::CancelledBeforeStart)),
             partial: false,
             exit_code: event.exit_code,
             results: event.results.clone(),

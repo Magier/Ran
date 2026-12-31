@@ -2,7 +2,7 @@ id: install-kubectl-c2
 name: Install Kubectl
 description: .
 tactic: Command And Control
-techniques: ["Ingress Tool Transfer"]
+techniques: [T1105, "Ingress Tool Transfer"]
 status: disabled
 parameters:
   SRC_PATH:

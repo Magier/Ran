@@ -7,7 +7,7 @@ description: >
   backends in their own right and do not depend on the redirector that carried
   them.
 tactic: Resource Development
-techniques: ["Indicator Removal"] # from Defense Evasion, but the closest match — as with Stop Listener
+techniques: [T1070, "Indicator Removal"] # from Defense Evasion, but the closest match, as with Stop Listener
 parameters:
   RedirectorID:
     type: Redirector

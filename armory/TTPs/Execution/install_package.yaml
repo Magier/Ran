@@ -2,7 +2,7 @@ name: Install Package
 title: Install ${PKG || package}
 description: Using the OS package manager
 tactic: Execution
-techniques: ["User Execution"]
+techniques: [T1204, "User Execution"]
 # preconditions:
 preconditions:
   kind: System

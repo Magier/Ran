@@ -11,6 +11,7 @@ anyhow = "1"
 armory = { path = "../armory" }
 async-trait = "0.1"
 api = { path = "../api" }
+attack-flow = { path = "../attack-flow" }
 axum = "0.8"
 c2 = { path = "../c2" }
 campaign = { path = "../campaign" }
@@ -36,3 +37,8 @@ if-addrs = "0.15.0"
 
 [dev-dependencies]
 tempfile = "3"
+tower = { version = "0.5", features = ["util"] }
+
+[[example]]
+name = "attack-flow-fixtures"
+path = "test-support/generate_attack_flow.rs"

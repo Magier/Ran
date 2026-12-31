@@ -734,30 +734,17 @@ mod tests {
 
     fn record(ttp_id: &str, target_id: &str, success: bool) -> campaign::ExecutionRecord {
         campaign::ExecutionRecord {
-            participant: None,
             id: format!("{ttp_id}-rec"),
             ttp_id: ttp_id.to_string(),
             ttp_name: ttp_id.to_string(),
             tactic: "Discovery".to_string(),
             target_id: target_id.to_string(),
             exec_system_id: target_id.to_string(),
-            execution_environment: None,
-            transport_environment: None,
-            auth_identity_id: None,
             procedure_id: "p".to_string(),
             command: "x".to_string(),
             args: std::collections::HashMap::new(),
             success,
-            partial: false,
-            exit_code: 0,
-            results: vec![],
-            fail_reason: String::new(),
-            started_at_ms: 0,
-            completed_at_ms: 0,
-            is_cleanup: false,
-            reasoning: String::new(),
-            discovered_entities: vec![],
-            discovered_relations: vec![],
+            ..Default::default()
         }
     }
 

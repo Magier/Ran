@@ -24,4 +24,4 @@ ran emulate --plan ./plan.yaml
 
 The server prompts for cleanup when the plan completes. Add `--cleanup` for non-interactive cleanup.
 
-At any point, download Ran JSON from the UI or read `GET /api/flow`. MITRE Attack Flow/STIX import and export are planned separately.
+At any point, choose **Ran → Save → Execution history (JSON)** or read `GET /api/flow`. Use **Ran → Save → MITRE Attack Flow** for a [STIX report](trail.md).

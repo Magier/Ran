@@ -27,7 +27,7 @@ import {
 	onParticipantSelectionChange,
 	participantHeaders
 } from './participant.js';
-import type { components, paths } from '#lib/api/gen_types.js';
+import type { components, operations, paths } from '#lib/api/gen_types.js';
 import type {
 	Graph,
 	CampaignState,
@@ -465,6 +465,21 @@ export class RanAPI {
 			console.warn('Failed to calibrate scoring profile', error);
 			return null;
 		}
+		return data;
+	}
+
+	async ExportAttackFlow(
+		profile: NonNullable<
+			NonNullable<operations['exportAttackFlow']['parameters']['query']>['profile']
+		>
+	): Promise<string> {
+		const { data, response } = await this.restClient.GET('/api/attack-flow', {
+			params: { query: { profile } },
+			parseAs: 'text'
+		});
+		if (response.status === 204) throw new Error('No eligible executions to export.');
+		if (response.status === 400) throw new Error('Invalid Attack Flow export parameters.');
+		if (!response.ok || !data) throw new Error('Could not download MITRE Attack Flow.');
 		return data;
 	}
 

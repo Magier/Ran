@@ -14,7 +14,7 @@ pub use api_handlers::frontend_handler;
 pub use mcp::McpConfig;
 // The generated `router<S: ApiService>` uses this trait in the crate root.
 // Re-exporting it here also preserves `api::ApiService` for downstream crates.
-pub use service::ApiService;
+pub use service::{ApiService, AttackFlowProfile};
 pub use sse::{serialize_sse_event, SseEventBus, SsePayload};
 
 /// Keep frontend compression separate from API responses and long-lived SSE.
@@ -105,6 +105,10 @@ pub fn router_with_sse<S: ApiService>(service: S) -> axum::Router {
         .route(
             "/api/campaign/reset",
             axum::routing::post(api_handlers::reset_campaign_handler::<S>),
+        )
+        .route(
+            "/api/attack-flow",
+            axum::routing::get(api_handlers::attack_flow_export::<S>),
         )
         .route(
             "/api/flow",
