@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { buildCampaignFlowDownload } from '#lib/campaignFlow.js';
+	import { attackFlowFilename, buildCampaignFlowDownload } from '#lib/campaignFlow.js';
 	import { getCampaignState } from '#lib/components/CampaignState.svelte.js';
 	import { showToast } from '#lib/components/toaster.js';
 	import { saveFile } from '#lib/io.js';
@@ -77,6 +77,24 @@
 
 	const campaignState = getCampaignState();
 	const ranAPI = getRanAPI();
+
+	let showAttackFlow = $state(false);
+	let omitCommands = $state(false);
+	let attackFlowSaving = $state(false);
+
+	async function saveAttackFlow() {
+		const profile = omitCommands ? 'redacted-commands' : 'detection';
+		attackFlowSaving = true;
+		try {
+			const data = await ranAPI.ExportAttackFlow(profile);
+			await saveFile(data, attackFlowFilename(), 'application/json');
+			showAttackFlow = false;
+		} catch (error) {
+			showToast('Failed to save Attack Flow', (error as Error).message, 'error');
+		} finally {
+			attackFlowSaving = false;
+		}
+	}
 
 	let showPlanPicker = $state(false);
 	let showSavePlan = $state(false);
@@ -175,6 +193,10 @@
 			case 'save_plan':
 				openSavePlan();
 				break;
+			case 'attack_flow':
+				omitCommands = false;
+				showAttackFlow = true;
+				break;
 			case 'save_flow':
 				campaignState
 					.GetFlow()
@@ -235,17 +257,38 @@
 					<Menu.Item value="load_plan">
 						<Menu.ItemText>Load Plan</Menu.ItemText>
 					</Menu.Item>
-					<Menu.Item value="save_plan">
-						<Menu.ItemText>Save Plan</Menu.ItemText>
-					</Menu.Item>
-				</Menu.ItemGroup>
-				<Menu.Separator />
-				<Menu.ItemGroup>
-					<Menu.ItemGroupLabel>Flow</Menu.ItemGroupLabel>
-					<Menu.Item value="save_flow">
-						<!-- <Menu.ItemIndicator>💾</Menu.ItemIndicator> -->
-						<Menu.ItemText>Save Ran JSON</Menu.ItemText>
-					</Menu.Item>
+					<Menu onSelect={onMenuClick} positioning={{ placement: 'right-start', gutter: 4 }}>
+						<Menu.TriggerItem value="save"
+							>Save <span class="ml-auto" aria-hidden="true">›</span></Menu.TriggerItem
+						>
+						<Portal>
+							<Menu.Positioner class="z-[111]">
+								<Menu.Content class="z-[111]" aria-label="Save">
+									<Menu.Item value="save_plan">
+										<Menu.ItemText
+											>Plan <span class="block text-xs opacity-75"
+												>Reuse the steps in another run</span
+											></Menu.ItemText
+										>
+									</Menu.Item>
+									<Menu.Item value="save_flow">
+										<Menu.ItemText
+											>Execution history (JSON) <span class="block text-xs opacity-75"
+												>Raw commands and output. May contain secrets.</span
+											></Menu.ItemText
+										>
+									</Menu.Item>
+									<Menu.Item value="attack_flow">
+										<Menu.ItemText
+											>MITRE Attack Flow <span class="block text-xs opacity-75"
+												>Export a STIX campaign report</span
+											></Menu.ItemText
+										>
+									</Menu.Item>
+								</Menu.Content>
+							</Menu.Positioner>
+						</Portal>
+					</Menu>
 				</Menu.ItemGroup>
 			</Menu.Content>
 		</Menu.Positioner>
@@ -263,6 +306,39 @@
 					onLoad={loadPlan}
 					onClose={() => (showPlanPicker = false)}
 				/>
+			</Dialog.Content>
+		</Dialog.Positioner>
+	</Portal>
+</Dialog>
+
+<Dialog open={showAttackFlow} onOpenChange={(e) => (showAttackFlow = e.open)}>
+	<Portal>
+		<Dialog.Backdrop class="bg-surface-50-950/50 fixed inset-0 z-50" />
+		<Dialog.Positioner class="fixed inset-0 z-50 flex items-center justify-center">
+			<Dialog.Content class="card bg-surface-100-900 w-full max-w-sm space-y-4 p-5 shadow-xl">
+				<Dialog.Title class="text-lg font-semibold">Save MITRE Attack Flow</Dialog.Title>
+				<p class="text-sm">Export completed attempts, including failures, as a STIX 2.1 report.</p>
+				<label class="flex items-center gap-2">
+					<input type="checkbox" bind:checked={omitCommands} disabled={attackFlowSaving} />
+					Omit commands, arguments and routes
+				</label>
+				<p class="text-sm" aria-live="polite">
+					{#if omitCommands}
+						This file still identifies assets, namespaces, timestamps, TTPs and procedures. Review
+						before sharing.
+					{:else}
+						Includes asset names, namespaces, sanitized commands, selected arguments and dispatch
+						routes. Review before sharing.
+					{/if}
+				</p>
+				<div class="flex justify-end gap-2">
+					<button class="btn preset-tonal" onclick={() => (showAttackFlow = false)}>Cancel</button>
+					<button
+						class="btn preset-filled-primary-500"
+						disabled={attackFlowSaving}
+						onclick={saveAttackFlow}>{attackFlowSaving ? 'Saving…' : 'Save JSON'}</button
+					>
+				</div>
 			</Dialog.Content>
 		</Dialog.Positioner>
 	</Portal>

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { buildCampaignFlowDownload } from './campaignFlow';
+import { attackFlowFilename, buildCampaignFlowDownload } from './campaignFlow';
 
 describe('buildCampaignFlowDownload', () => {
 	it('serializes Ran campaign flow JSON with a portable filename', () => {
@@ -13,4 +13,10 @@ describe('buildCampaignFlowDownload', () => {
 			mimeType: 'application/json'
 		});
 	});
+});
+
+it('uses a timestamped Attack Flow filename', () => {
+	expect(attackFlowFilename(new Date('2026-08-15T09:10:11.123Z'))).toBe(
+		'campaign_2026-08-15T09-10-11-123Z.af.json'
+	);
 });

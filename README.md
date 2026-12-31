@@ -85,8 +85,8 @@ docker run --rm -it \
   techniques. Each YAML definition describes when an action applies, how to
   execute it, its expected effects and its MITRE ATT&CK mapping.
 - **[Campaign trail](./docs/book/src/campaign/trail.md).** A record of each
-  attempt, including its target, output and status. Export the trail as JSON
-  to review a campaign alongside your security telemetry.
+  attempt, including its target, output and status. Export the trail as JSON or
+  MITRE Attack Flow to review a campaign alongside your security telemetry.
 
 ## Architecture
 

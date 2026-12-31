@@ -350,6 +350,26 @@ export interface paths {
 		patch?: never;
 		trace?: never;
 	};
+	'/api/attack-flow': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/**
+		 * Export recorded executions as MITRE Attack Flow 2.0
+		 * @description Detection includes sanitized command details and dispatch routes. Redacted-commands omits commands, arguments and routes. Both retain asset names, namespaces, timestamps, TTP and procedure IDs.
+		 */
+		get: operations['exportAttackFlow'];
+		put?: never;
+		post?: never;
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
 	'/api/flow': {
 		parameters: {
 			query?: never;
@@ -2266,6 +2286,49 @@ export interface operations {
 				content: {
 					'application/json': components['schemas']['Error'];
 				};
+			};
+		};
+	};
+	exportAttackFlow: {
+		parameters: {
+			query?: {
+				profile?: 'detection' | 'redacted-commands';
+			};
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			/** @description STIX 2.1 bundle */
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': {
+						/** @enum {string} */
+						type: 'bundle';
+						id: string;
+						objects: {
+							[key: string]: unknown;
+						}[];
+					};
+				};
+			};
+			/** @description No eligible campaign executions */
+			204: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content?: never;
+			};
+			/** @description Invalid profile or unknown query parameter */
+			400: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content?: never;
 			};
 		};
 	};
