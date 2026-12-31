@@ -1,3 +1,4 @@
+mod attack_flow_export;
 pub mod config;
 
 use std::{
@@ -952,6 +953,20 @@ impl ApiService for AppState {
             "plan_id": plan_id,
             "is_complete": executor.is_complete(),
         }))
+    }
+
+    async fn export_attack_flow(
+        &self,
+        profile: api::AttackFlowProfile,
+    ) -> Result<Option<serde_json::Value>, ApiError> {
+        let observations = {
+            let campaign = self
+                .campaign
+                .read()
+                .map_err(|_| ApiError::internal("campaign lock poisoned"))?;
+            attack_flow_export::project(&campaign, &self.armory, profile)
+        };
+        Ok(attack_flow::bundle(&observations))
     }
 
     async fn export_plan(

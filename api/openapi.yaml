@@ -499,6 +499,37 @@ paths:
               schema:
                 $ref: '#/components/schemas/Error'
 
+  /api/attack-flow:
+    get:
+      operationId: exportAttackFlow
+      summary: Export recorded executions as MITRE Attack Flow 2.0
+      description: Detection includes sanitized command details and dispatch routes. Redacted-commands omits commands, arguments and routes. Both retain asset names, namespaces, timestamps, TTP and procedure IDs.
+      parameters:
+        - in: query
+          name: profile
+          schema:
+            type: string
+            enum: [detection, redacted-commands]
+            default: detection
+      responses:
+        '200':
+          description: STIX 2.1 bundle
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [type, id, objects]
+                properties:
+                  type: { type: string, enum: [bundle] }
+                  id: { type: string }
+                  objects:
+                    type: array
+                    items: { type: object, additionalProperties: true }
+        '204':
+          description: No eligible campaign executions
+        '400':
+          description: Invalid profile or unknown query parameter
+
   /api/flow:
     get:
       summary: Get campaign flow

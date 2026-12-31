@@ -1,5 +1,13 @@
 use crate::{ApiError, GetArmoryParams, GetRunningPodsParams, K8sResource, UiConfig};
 
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, serde::Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum AttackFlowProfile {
+    #[default]
+    Detection,
+    RedactedCommands,
+}
+
 #[async_trait::async_trait]
 pub trait ApiService: Clone + Send + Sync + 'static {
     fn participant_store(&self) -> crate::participant::Participants;
@@ -69,6 +77,11 @@ pub trait ApiService: Clone + Send + Sync + 'static {
     ) -> Result<String, ApiError>;
 
     async fn get_plan_status(&self, plan_id: &str) -> Result<serde_json::Value, ApiError>;
+
+    async fn export_attack_flow(
+        &self,
+        profile: AttackFlowProfile,
+    ) -> Result<Option<serde_json::Value>, ApiError>;
 
     async fn export_plan(
         &self,

@@ -1330,3 +1330,22 @@ pub async fn frontend_handler(uri: Uri) -> impl axum::response::IntoResponse {
         }
     }
 }
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct AttackFlowQuery {
+    #[serde(default)]
+    profile: crate::AttackFlowProfile,
+}
+
+pub(crate) async fn attack_flow_export<S: ApiService>(
+    State(service): State<S>,
+    Query(query): Query<AttackFlowQuery>,
+) -> Result<axum::response::Response, ApiError> {
+    use axum::response::IntoResponse;
+    let headers = [(axum::http::header::CACHE_CONTROL, "no-store")];
+    Ok(match service.export_attack_flow(query.profile).await? {
+        Some(bundle) => (headers, axum::Json(bundle)).into_response(),
+        None => (axum::http::StatusCode::NO_CONTENT, headers).into_response(),
+    })
+}
