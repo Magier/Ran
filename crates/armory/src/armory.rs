@@ -905,7 +905,7 @@ mod tests {
             .expect("canonical Valid Accounts TTP");
         assert_eq!(canonical.name, "Execute into pod via Valid Account");
         assert_eq!(canonical.tactic, "Initial Access");
-        assert_eq!(canonical.techniques, ["Valid Accounts", "T1078"]);
+        assert_eq!(canonical.techniques.entries(), ["Valid Accounts", "T1078"]);
         assert_eq!(
             canonical.requires.get("kind").and_then(|v| v.as_str()),
             Some("Pod")

@@ -2,6 +2,8 @@ mod armory;
 mod error;
 mod model;
 mod raw;
+mod techniques;
+pub use techniques::Techniques;
 mod util;
 mod vocabulary;
 

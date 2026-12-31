@@ -135,7 +135,7 @@ impl RawTtp {
             title: self.title,
             description: self.description,
             tactic,
-            techniques: self.techniques,
+            techniques: self.techniques.into(),
             status: self.status.unwrap_or_else(|| "enabled".to_string()),
             params,
             requires,
@@ -545,11 +545,14 @@ references:
         assert_eq!(ttp.tactic, "Privilege Escalation");
         assert_eq!(ttp.status, "draft");
         assert!(
-            ttp.techniques.iter().any(|t| t == "T1611"),
+            ttp.techniques.entries().iter().any(|t| t == "T1611"),
             "should include T1611"
         );
         assert!(
-            ttp.techniques.iter().any(|t| t == "Escape to Host"),
+            ttp.techniques
+                .entries()
+                .iter()
+                .any(|t| t == "Escape to Host"),
             "should include Escape to Host technique"
         );
         assert!(
